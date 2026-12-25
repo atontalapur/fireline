@@ -25,7 +25,7 @@ All detections come from FIRMS country files for Brazil, Canada and India, clipp
 
 Standard processing is the science-quality archive. FIRMS replaces near-real-time (NRT) data with it after a few months, so NRT only fills recent months. Exact date ranges per file are in `data/raw/manifest.json`.
 
-Gaps in the current release. Standard data run through 31 December 2025 for all three satellites in use (Terra and Aqua, Suomi NPP, NOAA-20). NOAA-21 is not included yet: the FIRMS country archive does not carry it, so it needs an archive request. Data for 2026 wait on the NRT top-up, which needs a FIRMS MAP_KEY we do not have yet.
+Gaps in the current release. Standard data run through 31 December 2025 for all three satellites in use (Terra and Aqua, Suomi NPP, NOAA-20). NOAA-21 is not included yet: the FIRMS country archive does not carry it, so it needs an archive request. Only standard data are published, so the record ends in December 2025. NRT files can be downloaded, but they are provisional and stay out of the published series.
 
 ## 3. Cleaning
 
@@ -116,7 +116,7 @@ Static sources in NRT. The persistent-cell mask removes most flares and industri
 
 Thin months can stay poorly constrained after shrinkage. In Punjab, August (monsoon) had 101 MODIS and 43.5 VIIRS cell-days over 2012 to 2019. That gives k = 1.64 with a 90% band of 0.79 to 3.39, against 0.15 to 0.55 in every other month. The effect on annual totals is negligible, because August is about 0.1% of Punjab's fire activity.
 
-Missing data. NOAA-21 is not in the series yet, and 2026 is not covered until the NRT top-up runs (see section 2). Until then the record ends in December 2025.
+Missing data. NOAA-21 is not in the series yet, and 2026 is not covered until FIRMS releases standard data for it (see section 2). The record ends in December 2025.
 
 ## 9. References
 

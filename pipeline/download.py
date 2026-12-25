@@ -7,8 +7,9 @@ SP: yearly country CSVs from https://firms.modaps.eosdis.nasa.gov/data/country/
     missing and need a manual FIRMS Archive Download request.
 NRT: FIRMS area API over each region bbox, 5-day chunks, only for dates after the SP coverage
     of that sensor and country. Skipped when FIRMS_MAP_KEY is empty. Chunks are cached under
-    chunks/ and merged into one CSV per sensor, region and year, so clean.py opens a few dozen
-    files instead of hundreds.
+    chunks/ and merged into one CSV per sensor, region and year, so a scan opens a few dozen
+    files instead of hundreds. NRT is a local cache only: clean.py and later stages read just
+    common.PUBLISHED_PRODUCTS.
 
 Outputs:
     RAW_DIR/firms/{SP,NRT}/{sensor}/{country}/{name}.csv

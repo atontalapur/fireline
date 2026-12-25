@@ -40,7 +40,6 @@ satellite counts are raw cell-days.
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 
 import duckdb
@@ -562,10 +561,8 @@ def main() -> None:
     common.ensure_dirs()
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
-    manifest = None
-    if args.manifest.exists():
-        manifest = json.loads(args.manifest.read_text())
-    else:
+    manifest = common.published_manifest(args.manifest)
+    if manifest is None:
         print(f"no manifest at {args.manifest}; records come from detection spans")
     missing = load_missing(args.missing) if args.missing else None
 

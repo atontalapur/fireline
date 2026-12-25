@@ -9,7 +9,7 @@ export and the map.
 |---|---|---|---|
 | region | VARCHAR | no | key of `common.REGIONS` |
 | sensor | VARCHAR | no | `MODIS_TERRA`, `MODIS_AQUA`, `VIIRS_SNPP`, `VIIRS_NOAA20`, `VIIRS_NOAA21` |
-| product | VARCHAR | no | `SP` (standard, archive) or `NRT` (near real time) |
+| product | VARCHAR | no | `SP` (standard, archive) or `NRT` (near real time). Only `common.PUBLISHED_PRODUCTS` (`SP`) is written |
 | acq_datetime_utc | TIMESTAMP | no | acquisition time in UTC (naive timestamp, no zone) |
 | local_date | DATE | no | local solar date: UTC + longitude / 15 hours |
 | latitude | DOUBLE | no | degrees, WGS84 |

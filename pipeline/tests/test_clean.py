@@ -302,7 +302,7 @@ def test_end_to_end_files(raw_dir, tmp_path):
     raw = raw_dir
     con = clean.connect()
     clean.load_regions(con)
-    assert clean.read_raw(con, raw) == 2
+    assert clean.read_raw(con, raw, ("SP", "NRT")) == 2
     clean.clean(con, "raw_in", clean.manifest_coverage(raw / "manifest.json")).to_table("final")
     counts = clean.log_counts(con.table("final"))
     assert counts["rows"].sum() == 2
@@ -326,6 +326,11 @@ def test_end_to_end_files(raw_dir, tmp_path):
 
 
 def test_main_writes_partitioned_output(raw_dir, tmp_path, monkeypatch, caplog):
+    # main() reads standard files only, so give Canada one next to its NRT file.
+    nrt = raw_dir / "firms/NRT/VIIRS_NOAA20/Canada/viirs_nrt.csv"
+    sp = raw_dir / "firms/SP/VIIRS_NOAA20/Canada/viirs-jpss1_2024_Canada.csv"
+    sp.parent.mkdir(parents=True)
+    sp.write_text(nrt.read_text().replace("2026-08-02", "2024-08-02"))
     out = tmp_path / "out" / clean.OUTPUT_NAME
     monkeypatch.setattr("sys.argv", ["clean.py", "--raw-dir", str(raw_dir), "--out", str(out)])
     with caplog.at_level("INFO", logger="clean"):

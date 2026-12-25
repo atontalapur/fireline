@@ -6,6 +6,7 @@ Do not duplicate these values in stage modules.
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -41,6 +42,10 @@ MODIS_SENSORS = ("MODIS_TERRA", "MODIS_AQUA")
 VIIRS_SENSORS = ("VIIRS_SNPP", "VIIRS_NOAA20", "VIIRS_NOAA21")
 SENSORS = MODIS_SENSORS + VIIRS_SENSORS
 
+# FIRMS products in the published record. Near-real-time (NRT) files are downloaded and cached, but
+# provisional data is not published, so every stage after download.py ignores them.
+PUBLISHED_PRODUCTS = ("SP",)
+
 # Method parameters (see issue #1 and docs/METHOD.md).
 MODIS_MIN_CONFIDENCE = 30
 VIIRS_KEEP_CONFIDENCE = ("n", "h")
@@ -61,6 +66,19 @@ METHOD_VERSION = "1.0"
 def ensure_dirs() -> None:
     for d in (RAW_DIR, PROCESSED_DIR, PUBLIC_DIR, FIGURES_DIR):
         d.mkdir(parents=True, exist_ok=True)
+
+
+def published_manifest(path: Path) -> dict | None:
+    """The download manifest at `path`, limited to PUBLISHED_PRODUCTS. None if there is no file."""
+    if not path.exists():
+        return None
+    manifest = json.loads(path.read_text())
+    entries = [
+        e
+        for e in manifest.get("entries", [])
+        if str(e.get("product", "")).upper() in PUBLISHED_PRODUCTS
+    ]
+    return {**manifest, "entries": entries}
 
 
 def upload_to_gcs(local: Path, dest: str, bucket: str | None = None) -> str:

@@ -1,6 +1,7 @@
 """A2: clean FIRMS detections, assign local solar date, clip to the demo regions.
 
-Reads raw FIRMS CSVs from RAW_DIR/firms/{product}/{sensor}/{country}/*.csv and writes
+Reads raw FIRMS CSVs from RAW_DIR/firms/{product}/{sensor}/{country}/*.csv, for the products in
+common.PUBLISHED_PRODUCTS (standard data only, so the NRT rules below are dormant), and writes
 PROCESSED_DIR/hotspots_clean.parquet, hive-partitioned by region, with the hotspots contract
 columns.
 
@@ -175,14 +176,19 @@ def raise_open_file_limit(need: int) -> int:
     return target
 
 
-def read_raw(con: duckdb.DuckDBPyConnection, raw_dir: Path = common.RAW_DIR) -> int:
-    """Create view `raw_in` over all FIRMS CSVs, with product/sensor_dir/country from the path.
+def read_raw(
+    con: duckdb.DuckDBPyConnection,
+    raw_dir: Path = common.RAW_DIR,
+    products: tuple[str, ...] = common.PUBLISHED_PRODUCTS,
+) -> int:
+    """Create view `raw_in` over the FIRMS CSVs of `products`.
 
-    Returns the number of files found.
+    product/sensor_dir/country come from the path. Returns the number of files found.
     """
-    files = sorted(str(p) for p in (Path(raw_dir) / "firms").glob("*/*/*/*.csv"))
+    firms = Path(raw_dir) / "firms"
+    files = sorted(str(p) for product in products for p in firms.glob(f"{product}/*/*/*.csv"))
     if not files:
-        raise FileNotFoundError(f"no FIRMS CSVs under {raw_dir}/firms")
+        raise FileNotFoundError(f"no {'/'.join(products)} FIRMS CSVs under {firms}")
     need = max(MIN_OPEN_FILES, OPEN_FILES_PER_CSV * len(files) + 256)
     if raise_open_file_limit(need) < need:
         log.warning("%d raw CSVs may exceed the open-file limit; see `ulimit -n`", len(files))
