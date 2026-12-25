@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { SeriesResponse } from "@/lib/contracts";
 import {
   ANALYTICS_COLUMNS,
@@ -11,6 +11,7 @@ import {
 } from "@/lib/csv/format";
 import { nextMonthStart } from "@/lib/csv/hotspots";
 import { requestFromSearchParams } from "@/lib/csv/request";
+import { clearRateLimits } from "@/lib/rate-limit";
 import { GET as analyticsGET, POST as analyticsPOST } from "@/app/api/analytics.csv/route";
 import { GET as hotspotsGET, POST as hotspotsPOST } from "@/app/api/hotspots.csv/route";
 
@@ -150,6 +151,8 @@ describe("/api/analytics.csv", () => {
 });
 
 describe("/api/hotspots.csv", () => {
+  beforeEach(() => clearRateLimits());
+
   it("streams detections with k for VIIRS months after the switch", async () => {
     const res = await hotspotsPOST(
       new Request("http://localhost/api/hotspots.csv", {

@@ -5,6 +5,7 @@ import { getChatModel } from "@/lib/chat/model";
 import { clearExampleCaches } from "@/lib/chat/example-answers";
 import { MAX_STEPS } from "@/lib/chat/analyst";
 import type { ChatResponse } from "@/lib/chat/types";
+import { LIMITS, clearRateLimits } from "@/lib/rate-limit";
 import { SERIES, compareFor } from "@/lib/chat/__fixtures__/tools";
 import { POST } from "./route";
 
@@ -29,6 +30,7 @@ const pantanal = { label: "Brazilian Pantanal", region: "pantanal", cells: null,
 
 beforeEach(() => {
   clearExampleCaches();
+  clearRateLimits();
   vi.spyOn(fireTools.get_series, "execute").mockImplementation(async () => structuredClone(SERIES));
   vi.spyOn(fireTools.compare_to_baseline, "execute").mockImplementation(async (i) =>
     compareFor(i as { month?: string; year?: number }),
@@ -167,5 +169,35 @@ describe("POST /api/chat", () => {
     const res = await post({ example: "punjab-peak-month" });
     expect(res.status).toBe(502);
     expect(await res.json()).toEqual({ error: expect.stringContaining("Couldn't load the fire data") });
+  });
+
+  it("rate limits free-form questions per client but not example questions", async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => ({
+        content: [{ type: "text", text: "Answer." }],
+        finishReason: { unified: "stop", raw: undefined },
+        usage,
+        warnings: [],
+      }),
+    });
+    vi.mocked(getChatModel).mockReturnValue(model);
+    const ask = (body: unknown, ip: string) =>
+      POST(
+        new Request("http://localhost/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Forwarded-For": ip },
+          body: JSON.stringify(body),
+        }),
+      );
+    const question = { messages: [{ role: "user", content: "Hi" }], selection: null };
+
+    for (let i = 0; i < LIMITS.chat.capacity; i++) expect((await ask(question, "203.0.113.7")).status).toBe(200);
+    const limited = await ask(question, "203.0.113.7");
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("Retry-After")).toBeTruthy();
+    expect(await limited.json()).toEqual({ error: expect.stringContaining("Too many requests") });
+
+    expect((await ask({ example: "pantanal-aug-2024", messages: [], selection: null }, "203.0.113.7")).status).toBe(200);
+    expect((await ask(question, "198.51.100.1")).status).toBe(200);
   });
 });

@@ -3,9 +3,13 @@
 import { csvFilename, csvHeaders } from "@/lib/csv/format";
 import { hotspotsCsvStream } from "@/lib/csv/hotspots";
 import { parseCsvRequest } from "@/lib/csv/request";
+import { rateLimit } from "@/lib/rate-limit";
 import { errorResponse } from "@/lib/series/request";
 
 async function handle(request: Request): Promise<Response> {
+  // Each download can be hundreds of MB of egress, so it's rate limited per client (#52).
+  const limited = rateLimit("hotspotsCsv", request);
+  if (limited) return limited;
   try {
     const req = await parseCsvRequest(request);
     const body = await hotspotsCsvStream(req);
