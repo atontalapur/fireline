@@ -14,7 +14,11 @@ OUT="$ROOT/data/v1"
 LIST_URL="https://storage.googleapis.com/storage/v1/b/$BUCKET/o?prefix=$PREFIX&fields=items(name,size,md5Hash)"
 
 listing="$(curl -fsS "$LIST_URL")"
-mapfile -t objects < <(printf '%s' "$listing" | python3 -c '
+# No mapfile: macOS ships bash 3.2.
+objects=()
+while IFS= read -r line; do
+  objects+=("$line")
+done < <(printf '%s' "$listing" | python3 -c '
 import json, sys
 for item in json.load(sys.stdin).get("items", []):
     name = item["name"]
