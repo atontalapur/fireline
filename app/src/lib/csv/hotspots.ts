@@ -2,8 +2,9 @@
 import { existsSync } from "node:fs";
 import { LIST, VARCHAR, listValue } from "@duckdb/node-api";
 import type { SeriesRequest } from "@/lib/contracts";
-import { dataFile } from "@/lib/data-dir";
+import { dataFile, publicDataBaseUrl } from "@/lib/data-dir";
 import { BOM, HOTSPOT_COLUMNS, csvRow, headerComment } from "@/lib/csv/format";
+import { MAX_HOTSPOT_MONTHS, monthsInRange } from "@/lib/csv/range";
 import { SeriesError, resolveArea } from "@/lib/series/area";
 import { SWITCH_MONTH } from "@/lib/series/compute";
 import { queryRows, streamRows } from "@/lib/series/db";
@@ -12,6 +13,18 @@ import { queryRows, streamRows } from "@/lib/series/db";
 export function nextMonthStart(month: string): string {
   const [y, m] = month.split("-").map(Number);
   return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
+}
+
+/** Throws SeriesError(400) when the range is over MAX_HOTSPOT_MONTHS, naming the bulk file to use instead. */
+export function checkHotspotRange(req: SeriesRequest): void {
+  const months = monthsInRange(req);
+  if (months <= MAX_HOTSPOT_MONTHS) return;
+  const base = publicDataBaseUrl();
+  const bulk = base ? `${base}hotspots_${resolveArea(req).region}.parquet` : "the bulk Parquet files";
+  throw new SeriesError(
+    `Hotspot CSVs cover up to ${MAX_HOTSPOT_MONTHS} months per download, and this range is ${months} months. ` +
+      `Shorten the range, or use ${bulk} for the full record.`,
+  );
 }
 
 /** k per calendar month for the region (index 1-12). */

@@ -1,5 +1,5 @@
 // Per-client token buckets for the routes that spend GCP credit (#52): free-form chat (Gemini on
-// Vertex AI), resolve_area (Geocoding API) and hotspots.csv (egress, up to ~440 MB a request).
+// Vertex AI), resolve_area (Geocoding API) and hotspots.csv (egress, up to ~160 MB a request).
 // In memory per instance, so the real ceiling is these numbers times Cloud Run --max-instances (3).
 
 /** A bucket holds up to `capacity` requests and refills one every `refillMs`. */

@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { AreaSelection } from "@/lib/contracts";
 import { useSeries } from "@/lib/use-series";
 import { AreaPicker } from "@/components/area-picker/area-picker";
@@ -11,7 +11,8 @@ import { AnalystChat } from "@/components/chat/analyst-chat";
 import { HexLayer } from "@/components/map/hex-layer";
 import { WeatherPanel } from "@/components/weather/weather-panel";
 
-export function Dashboard() {
+/** `bulkFiles` is server-rendered, since the bucket name is only known at request time. */
+export function Dashboard({ bulkFiles }: { bulkFiles: ReactNode }) {
   const [selection, setSelection] = useState<AreaSelection | null>(null);
   const [map, setMap] = useState<google.maps.Map | null>(null);
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
@@ -50,7 +51,7 @@ export function Dashboard() {
             />
             <WeatherPanel selection={selection} month={selectedMonth} />
             <TrendCharts series={series.data} />
-            <ExportButtons selection={selection} />
+            <ExportButtons selection={selection} bulkFiles={bulkFiles} />
             {series.data.meta.warnings.length > 0 && (
               <details className="text-sm">
                 <summary>Data notes ({series.data.meta.warnings.length})</summary>
