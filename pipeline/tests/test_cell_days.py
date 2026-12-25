@@ -226,6 +226,24 @@ def test_manifest_records_bound_coverage():
     assert aqua[dt.date(2020, 8, 10)]  # quiet day inside the record
 
 
+@pytest.mark.parametrize("nrt", [False, True])
+def test_manifest_records_stop_at_record_end(nrt):
+    # Quiet days count as valid, so a record padded into 1 January made a one-day month (#53).
+    entry = {"sensor": "MODIS", "country": "Brazil", "rows": 10, "files": []}
+    entries = [{**entry, "product": "SP", "first_date": "2025-11-01", "last_date": "2025-12-31"}]
+    if nrt:
+        entries.append(
+            {**entry, "product": "NRT", "first_date": "2026-09-01", "last_date": "2026-11-16"}
+        )
+    df = hot([("MODIS_TERRA", dt.date(2025, 12, 30), LAT, LON)])
+    c = derive_coverage(df, manifest={"entries": entries})
+    assert c.local_date.min() == dt.date(2025, 10, 31)  # still padded at the start
+    assert c.local_date.max() == dt.date(2025, 12, 31)
+    months = coverage_by_month(c, start="2025-11")
+    assert list(months["month"]) == [dt.date(2025, 11, 1), dt.date(2025, 12, 1)]
+    assert list(months["valid_days"]) == [30, 31]
+
+
 def test_missing_list_marks_days_down(tmp_path):
     path = tmp_path / "missing.csv"
     path.write_text("satellite,date\nN20,2020-08-02\nunknown,2020-08-02\n")

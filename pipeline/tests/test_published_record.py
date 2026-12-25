@@ -124,3 +124,20 @@ def test_cached_nrt_does_not_change_the_published_series(tmp_path, monkeypatch, 
     assert not monthly["provisional"].any()  # NOAA-21 NRT must not flag 2024 or 2025
     pd.testing.assert_frame_equal(monthly, sp_only)
     assert set(hotspots["product"]) == {"SP"}
+
+
+@pytest.mark.parametrize("cached", [False, True], ids=["sp_only", "nrt_cached"])
+@pytest.mark.parametrize("listed", [False, True], ids=["no_map_key", "map_key"])
+def test_record_ends_in_december_2025(tmp_path, monkeypatch, cached, listed):
+    # 20:00 UTC on 31 December is already 1 January in local solar time in Punjab.
+    monthly, coverage, hotspots = run_pipeline(
+        tmp_path, monkeypatch, cached=cached, listed=listed, sp_extra=["2025-12-31 2000"]
+    )
+    december = pd.Timestamp("2025-12-01")
+    assert coverage["month"].max() == december
+    last = coverage[coverage["month"] == december].iloc[0]
+    assert last["valid_days"] == 31
+    assert monthly["month"].max() == december
+    assert hotspots["local_date"].max() <= pd.Timestamp("2025-12-31")
+    assert not monthly["provisional"].any()
+    assert (monthly["harmonized"] > 0).all()
