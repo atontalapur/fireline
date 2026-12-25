@@ -1,5 +1,6 @@
 import datetime as dt
 import json
+import resource
 
 import duckdb
 import h3
@@ -331,3 +332,35 @@ def test_main_writes_partitioned_output(raw_dir, tmp_path, monkeypatch, caplog):
         clean.main()
     assert sorted(p.name for p in out.iterdir()) == ["region=punjab", "region=w_canada"]
     assert "MODIS_AQUA" in caplog.text and "VIIRS_NOAA20" in caplog.text
+
+
+class FakeLimits:
+    """Stands in for resource.getrlimit/setrlimit so tests never change the real limit."""
+
+    def __init__(self, soft, hard, fail=False):
+        self.soft, self.hard, self.fail = soft, hard, fail
+
+    def getrlimit(self, _):
+        return self.soft, self.hard
+
+    def setrlimit(self, _, limits):
+        if self.fail:
+            raise ValueError("not allowed")
+        self.soft, self.hard = limits
+
+
+@pytest.mark.parametrize(
+    ("soft", "hard", "fail", "expected"),
+    [
+        (256, resource.RLIM_INFINITY, False, 4096),  # macOS default shell: raised
+        (256, 1024, False, 1024),  # capped at the hard limit
+        (8192, resource.RLIM_INFINITY, False, 8192),  # already enough: unchanged
+        (256, resource.RLIM_INFINITY, True, 256),  # refused: keeps the old limit
+    ],
+)
+def test_raise_open_file_limit(monkeypatch, soft, hard, fail, expected):
+    fake = FakeLimits(soft, hard, fail)
+    monkeypatch.setattr(clean.resource, "getrlimit", fake.getrlimit)
+    monkeypatch.setattr(clean.resource, "setrlimit", fake.setrlimit)
+    assert clean.raise_open_file_limit(4096) == expected
+    assert fake.soft == expected
