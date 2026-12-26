@@ -10,9 +10,9 @@
 #   scripts/deploy.sh            # reads .env from the repo root if present;
 #                                # non-empty shell variables win over .env
 #
-# Required: GOOGLE_CLOUD_PROJECT. Optional: REGION (us-central1), SERVICE (fireline),
-# NEXT_PUBLIC_GOOGLE_MAPS_API_KEY, GOOGLE_MAPS_SERVER_KEY, GEMINI_MODEL, GEMINI_LOCATION,
-# DATA_BUCKET, PUBLIC_BASE_URL.
+# Required: GOOGLE_CLOUD_PROJECT, NEXT_PUBLIC_GOOGLE_MAPS_API_KEY. Optional: REGION (us-central1),
+# SERVICE (fireline), GOOGLE_MAPS_SERVER_KEY, GEMINI_MODEL, GEMINI_LOCATION, DATA_BUCKET,
+# PUBLIC_BASE_URL.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -25,6 +25,8 @@ if [ -f .env ]; then
 fi
 
 : "${GOOGLE_CLOUD_PROJECT:?Set GOOGLE_CLOUD_PROJECT (see infra/README.md)}"
+# The key is compiled into the client bundle, so it cannot be added after the build.
+: "${NEXT_PUBLIC_GOOGLE_MAPS_API_KEY:?Set the Google Maps browser key in .env or the shell; without it the site has no map, drawing or search}"
 REGION="${REGION:-us-central1}"
 SERVICE="${SERVICE:-fireline}"
 REPO="cloud-run-source-deploy"
@@ -66,7 +68,7 @@ fi
 gcloud builds submit . \
   --project "$GOOGLE_CLOUD_PROJECT" \
   --config cloudbuild.yaml \
-  --substitutions "_IMAGE=$IMAGE,_MAPS_BROWSER_KEY=${NEXT_PUBLIC_GOOGLE_MAPS_API_KEY:-}"
+  --substitutions "_IMAGE=$IMAGE,_MAPS_BROWSER_KEY=$NEXT_PUBLIC_GOOGLE_MAPS_API_KEY"
 
 # --env-vars-file replaces every env var on the service, so the file is the complete set.
 # Values are JSON-encoded, which YAML reads as double-quoted strings, so any character is safe.

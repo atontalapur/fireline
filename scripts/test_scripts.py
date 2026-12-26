@@ -279,3 +279,20 @@ def test_smoke_check_fails_on_any_non_200(box: Sandbox, path: str, code: int) ->
     assert "Smoke check failed" in result.stderr
     # One bad route does not hide the others.
     assert result.stdout.count("200 /") == len(SMOKE_PATHS) - 1
+
+
+@pytest.mark.parametrize("dotenv", ["", "NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=\n"])
+def test_deploy_stops_without_a_maps_browser_key(box: Sandbox, dotenv: str) -> None:
+    del box.env["NEXT_PUBLIC_GOOGLE_MAPS_API_KEY"]
+    (box.repo / ".env").write_text(dotenv)
+    result = box.run("deploy.sh")
+    box.assert_stopped_before_build(result)
+    assert "NEXT_PUBLIC_GOOGLE_MAPS_API_KEY" in result.stderr
+
+
+def test_deploy_passes_the_maps_browser_key_from_dotenv(box: Sandbox) -> None:
+    del box.env["NEXT_PUBLIC_GOOGLE_MAPS_API_KEY"]
+    (box.repo / ".env").write_text("NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=dotenv-browser-key\n")
+    result = box.run("deploy.sh")
+    assert result.returncode == 0, result.stderr
+    assert "_MAPS_BROWSER_KEY=dotenv-browser-key" in box.calls()
