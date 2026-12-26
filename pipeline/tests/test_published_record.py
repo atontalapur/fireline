@@ -2,6 +2,7 @@
 
 import json
 import sys
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -50,11 +51,14 @@ def _entry(product: str, sensor: str, first: str, last: str) -> dict:
     }
 
 
-def run_pipeline(tmp_path: Path, monkeypatch, *, cached: bool, listed: bool, sp_extra=()):
+def run_pipeline(
+    tmp_path: Path, monkeypatch, *, cached: bool, listed: bool, sp_extra=(), old_rows=()
+):
     """Return (monthly, coverage_month, hotspots).
 
     cached: NRT chunks from an earlier run are on disk. listed: the manifest has their entries,
-    which download.py only writes when FIRMS_MAP_KEY is set.
+    which download.py only writes when FIRMS_MAP_KEY is set. old_rows: (product, local_date) pairs
+    added to the clean.py output, as in a hotspots file from before those rows were left out.
     """
     raw, out = tmp_path / "raw", tmp_path / "processed"
     entries = []
@@ -77,7 +81,7 @@ def run_pipeline(tmp_path: Path, monkeypatch, *, cached: bool, listed: bool, sp_
                 _write(path, sat, conf, [f"{s:%Y-%m-%d} 0600"], sp=False)
             if listed:
                 entries.append(_entry("NRT", sensor, first, "2026-11-10"))
-        assert dl.merge_nrt_chunks(raw) == 5
+        assert dl.merge_nrt_chunks(raw) == (5, set())
     manifest = raw / "manifest.json"
     manifest.write_text(json.dumps({"entries": entries}))
 
@@ -96,6 +100,13 @@ def run_pipeline(tmp_path: Path, monkeypatch, *, cached: bool, listed: bool, sp_
     ):
         monkeypatch.setattr(sys, "argv", ["stage", *map(str, args)])
         main()
+        if main is clean.main and old_rows:
+            part = next(hot.rglob("*.parquet"))
+            row = pd.read_parquet(part, partitioning=None).head(1)
+            old = pd.concat([row] * len(old_rows), ignore_index=True)
+            old["product"] = [product for product, _ in old_rows]
+            old["local_date"] = [date.fromisoformat(day) for _, day in old_rows]
+            old.to_parquet(part.with_name("old.parquet"), index=False)
     frames = [
         pd.read_parquet(out / f) for f in ("monthly.parquet", "coverage_month.parquet", hot.name)
     ]
@@ -141,3 +152,14 @@ def test_record_ends_in_december_2025(tmp_path, monkeypatch, cached, listed):
     assert hotspots["local_date"].max() <= pd.Timestamp("2025-12-31")
     assert not monthly["provisional"].any()
     assert (monthly["harmonized"] > 0).all()
+
+
+def test_nrt_rows_in_an_old_hotspots_file_are_ignored(tmp_path, monkeypatch):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    expected = run_pipeline(tmp_path / "a", monkeypatch, cached=False, listed=False)
+    old_rows = [("NRT", "2025-06-02"), ("NRT", "2026-09-01")]
+    got = run_pipeline(tmp_path / "b", monkeypatch, cached=False, listed=False, old_rows=old_rows)
+    assert set(got[2]["product"]) == {"SP", "NRT"}  # the old file really holds NRT rows
+    pd.testing.assert_frame_equal(got[0], expected[0])
+    pd.testing.assert_frame_equal(got[1], expected[1])

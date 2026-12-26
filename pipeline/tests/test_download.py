@@ -445,7 +445,7 @@ def test_merge_nrt_chunks_one_file_per_year(tmp_path):
     stale = tmp_path / "firms/NRT/MODIS/India/MODIS_NRT_punjab_2024.csv"
     stale.write_text(nrt_header)
 
-    assert dl.merge_nrt_chunks(tmp_path) == 2
+    assert dl.merge_nrt_chunks(tmp_path) == (2, set())
     out = tmp_path / "firms/NRT/MODIS/India"
     assert sorted(p.name for p in out.glob("*.csv")) == [
         "MODIS_NRT_punjab_2025.csv",
@@ -488,6 +488,57 @@ def test_merge_runs_without_map_key(tmp_path):
     assert [p.name for p in (tmp_path / "firms/NRT").glob("*/*/*.csv")] == [
         "MODIS_NRT_punjab_2026.csv"
     ]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [b"", b"<html>Service unavailable</html>\n", b'latitude,acq_date\n"30.1,2026', b"\xff\xfe\x00"],
+    ids=["empty", "not_firms", "truncated", "binary"],
+)
+def test_unreadable_nrt_chunk_is_skipped(tmp_path, caplog, body):
+    good = dl.NRTChunk("MODIS", "punjab", "India", date(2026, 1, 1), date(2026, 1, 5))
+    bad = dl.NRTChunk("MODIS", "punjab", "India", date(2026, 1, 6), date(2026, 1, 10))
+    _chunk(tmp_path, Path(good.relpath).name, modis_csv("2026-01-02").decode())
+    (tmp_path / bad.relpath).write_bytes(body)
+
+    n, unreadable = dl.merge_nrt_chunks(tmp_path)
+
+    assert (n, unreadable) == (1, {bad.relpath})
+    assert bad.relpath in caplog.text and good.merged_relpath in caplog.text
+    assert (tmp_path / bad.relpath).exists()
+    windows = {("MODIS", "punjab"): (good.start, bad.end)}
+    stats = dl.StatsCache(tmp_path)
+    (entry,) = dl.nrt_entries([good, bad], windows, tmp_path, stats, unreadable)
+    assert (entry["rows"], entry["chunks"], entry["complete"]) == (1, 1, False)
+
+
+def test_merged_file_is_removed_when_no_chunk_is_readable(tmp_path):
+    bad = dl.NRTChunk("MODIS", "punjab", "India", date(2026, 1, 1), date(2026, 1, 5))
+    _chunk(tmp_path, Path(bad.relpath).name, "")
+    old = tmp_path / bad.merged_relpath
+    old.write_bytes(modis_csv("2026-01-02"))
+    n, unreadable = dl.merge_nrt_chunks(tmp_path)
+    assert (n, unreadable) == (0, {bad.relpath})
+    assert not old.exists()
+    windows = {("MODIS", "punjab"): (bad.start, bad.end)}
+    assert dl.nrt_entries([bad], windows, tmp_path, dl.StatsCache(tmp_path), unreadable) == []
+
+
+@pytest.mark.parametrize("map_key", ["", "KEY"])
+def test_run_writes_the_manifest_with_an_unreadable_chunk(tmp_path, map_key):
+    files = {"modis_2025_India.csv": modis_csv("2025-12-30")}
+    bad = dl.NRTChunk("MODIS", "punjab", "India", date(2026, 1, 1), date(2026, 1, 5))
+    _chunk(tmp_path, Path(bad.relpath).name, "")
+    routes = sp_site(files)
+    session = FakeSession(
+        routes, default=lambda u: MODIS_HEADER.encode() if "/api/area/" in u else None
+    )
+    dl.run(raw_dir=tmp_path, map_key=map_key, fetcher=fetcher(session), today=TODAY)
+    entries = json.loads((tmp_path / "manifest.json").read_text())["entries"]
+    assert [e["last_date"] for e in entries if e["product"] == "SP"] == ["2025-12-30"]
+    nrt = {(e["sensor"], e["region"]): e["complete"] for e in entries if e["product"] == "NRT"}
+    assert nrt.pop(("MODIS", "punjab"), None) is (False if map_key else None)
+    assert all(nrt.values())
 
 
 def test_upload_raw(tmp_path, monkeypatch):

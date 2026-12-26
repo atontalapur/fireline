@@ -16,24 +16,24 @@ NASA plans to stop MODIS science data collection on Terra around February 2027 a
 
 All detections come from FIRMS country files for Brazil, Canada and India, clipped to three regions: the Brazilian Pantanal, Western Canada (British Columbia and Alberta) and the Indian state of Punjab.
 
-| Instrument | Satellite | FIRMS products used | Archive starts |
+| Instrument | Satellite | FIRMS standard product | Archive starts |
 |---|---|---|---|
-| MODIS Collection 6.1, 1 km | Terra, Aqua | MCD14ML (standard), MCD14DL (near real time) | Terra Nov 2000, Aqua Jul 2002 |
-| VIIRS Collection 2, 375 m | Suomi NPP | VNP14IMG (standard), VNP14IMGTDL_NRT | 20 Jan 2012; no new data after 2 Nov 2026 |
-| VIIRS Collection 2, 375 m | NOAA-20 | VJ114IMG (standard), VJ114IMGTDL_NRT | 1 Apr 2018 |
-| VIIRS Collection 2, 375 m | NOAA-21 | VJ214IMGTDL_NRT | 17 Jan 2024 |
+| MODIS Collection 6.1, 1 km | Terra, Aqua | MCD14ML | Terra Nov 2000, Aqua Jul 2002 |
+| VIIRS Collection 2, 375 m | Suomi NPP | VNP14IMG | 20 Jan 2012; no new data after 2 Nov 2026 |
+| VIIRS Collection 2, 375 m | NOAA-20 | VJ114IMG | 1 Apr 2018 |
+| VIIRS Collection 2, 375 m | NOAA-21 | VJ214IMG | Not in the current release |
 
-Standard processing is the science-quality archive. FIRMS replaces near-real-time (NRT) data with it after a few months, so NRT only fills recent months. Exact date ranges per file are in `data/raw/manifest.json`.
+Standard processing is the science-quality archive. FIRMS replaces near-real-time (NRT) data with it after a few months. Fireline publishes standard data only, so recent months are missing until their standard files are released. Exact date ranges per file are in `data/raw/manifest.json`.
 
 Gaps in the current release. Standard data run through 31 December 2025 for all three satellites in use (Terra and Aqua, Suomi NPP, NOAA-20). NOAA-21 is not included yet: the FIRMS country archive does not carry it, so it needs an archive request. Only standard data are published, so the record ends in December 2025. NRT files can be downloaded, but they are provisional and stay out of the published series.
 
 ## 3. Cleaning
 
-We keep only detections FIRMS classifies as vegetation fire (`type = 0`), which drops volcanoes, gas flares, other static heat sources and offshore detections. NRT files have no `type` field, so there we drop grid cells that appear in at least half of all months across five or more years of standard data. A cell that is hot that often is almost always a flare or an industrial site.
+We keep only detections FIRMS classifies as vegetation fire (`type = 0`), which drops volcanoes, gas flares, other static heat sources and offshore detections. NRT files, which have no `type` field, are not read.
 
 MODIS detections need confidence 30 or higher. VIIRS detections need nominal or high confidence.
 
-Each detection is dated by local solar day (UTC plus longitude / 15 hours), so a 01:30 night pass lands on the local day it happened. When a day exists in both standard and NRT data, only the standard record is kept.
+Each detection is dated by local solar day (UTC plus longitude / 15 hours), so a 01:30 night pass lands on the local day it happened.
 
 ## 4. Common unit: fire cell-days
 
@@ -67,7 +67,7 @@ For uncertainty we resample the eight fit years with replacement 1,000 times (fi
 
 Before Aqua launched, Terra months are scaled up to the two-satellite level. Switching to VIIRS in 2020 avoids using MODIS while its orbits drift. When MODIS stops in 2027 nothing changes, because the series after 2020 already comes from VIIRS; NOAA-20 and NOAA-21 carry it forward.
 
-Months built from NRT data, and the current partial month, are flagged provisional. The app sums stored cells inside any area a user draws and compares each month with the median of that calendar month over 2003 to 2022.
+No published month is provisional, because NRT data are left out. The app sums stored cells inside any area a user draws and compares each month with the median of that calendar month over 2003 to 2022.
 
 ## 7. Validation
 
@@ -108,11 +108,7 @@ Terra and Aqua orbit drift. Terra made its last inclination maneuver in February
 
 VIIRS satellites are treated as interchangeable. k was fitted on Suomi NPP alone until April 2018, then on Suomi NPP plus NOAA-20, and from November 2026 it is applied to NOAA-20 and NOAA-21 only. Any systematic difference between the instruments passes into the series.
 
-NRT months are provisional. NRT data have no `type` field, can have geolocation errors and are reprocessed later. Those months will change when standard data replace them.
-
 Small areas are noisy. k is a regional average per calendar month. A small drawn area may burn differently from its region, and a few cell-days either way swing its numbers. The bands cover uncertainty in k only, not clouds, smoke or missed overpasses.
-
-Static sources in NRT. The persistent-cell mask removes most flares and industrial heat, but a new plant, or a field that burns most months, can be misclassified until standard data arrive.
 
 Thin months can stay poorly constrained after shrinkage. In Punjab, August (monsoon) had 101 MODIS and 43.5 VIIRS cell-days over 2012 to 2019. That gives k = 1.64 with a 90% band of 0.79 to 3.39, against 0.15 to 0.55 in every other month. The effect on annual totals is negligible, because August is about 0.1% of Punjab's fire activity.
 
@@ -141,11 +137,7 @@ Wooster, M. J., Xu, W., and Nightingale, T. (2012). Sentinel-3 SLSTR active fire
 Fire data were provided by LANCE FIRMS, operated by NASA ESDIS with funding from NASA Headquarters.
 
 - MODIS Collection 6.1 standard hotspots, MCD14ML. https://doi.org/10.5067/FIRMS/MODIS/MCD14ML
-- MODIS Collection 6.1 NRT hotspots, MCD14DL. https://doi.org/10.5067/FIRMS/MODIS/MCD14DL.NRT.0061
 - VIIRS Suomi NPP 375 m standard, VNP14IMG. https://doi.org/10.5067/VIIRS/VNP14IMG.002
 - VIIRS NOAA-20 375 m standard, VJ114IMG. https://doi.org/10.5067/VIIRS/VJ114IMG.002
-- VIIRS Suomi NPP 375 m NRT, VNP14IMGTDL_NRT. https://doi.org/10.5067/FIRMS/VIIRS/VNP14IMGT_NRT.002
-- VIIRS NOAA-20 375 m NRT, VJ114IMGTDL_NRT. https://doi.org/10.5067/FIRMS/VIIRS/VJ114IMGT_NRT.002
-- VIIRS NOAA-21 375 m NRT, VJ214IMGTDL_NRT. https://doi.org/10.5067/VIIRS/VJ214IMG_NRT.002
 - Sentinel-3 SLSTR Level-2 fire radiative power (ESA/Copernicus), via Microsoft Planetary Computer collection `sentinel-3-slstr-frp-l2-netcdf`.
 - H3 hexagonal grid (Uber, Apache 2.0). https://h3geo.org
