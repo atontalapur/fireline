@@ -5,7 +5,7 @@ import { getChatModel } from "@/lib/chat/model";
 import { clearExampleCaches } from "@/lib/chat/example-answers";
 import { MAX_STEPS } from "@/lib/chat/analyst";
 import type { ChatResponse } from "@/lib/chat/types";
-import { LIMITS, clearRateLimits } from "@/lib/rate-limit";
+import { LIMITS, clearRateLimits, rateLimit } from "@/lib/rate-limit";
 import { SERIES, compareFor } from "@/lib/chat/__fixtures__/tools";
 import { POST } from "./route";
 
@@ -199,5 +199,36 @@ describe("POST /api/chat", () => {
 
     expect((await ask({ example: "pantanal-aug-2024", messages: [], selection: null }, "203.0.113.7")).status).toBe(200);
     expect((await ask(question, "198.51.100.1")).status).toBe(200);
+  });
+
+  it("charges the analyst's geocoding to the client's resolve_area limit", async () => {
+    const execute = vi
+      .spyOn(fireTools.resolve_area, "execute")
+      .mockResolvedValue({ label: "Somewhere", region: null, cells: [], area_km2: 0, warnings: [] });
+    const limited = new Request("http://localhost/", { headers: { "X-Forwarded-For": "203.0.113.7" } });
+    for (let i = 1; i < LIMITS.resolveArea.capacity; i++) rateLimit("resolveArea", limited);
+    const lookup = (id: string) => ({
+      type: "tool-call" as const,
+      toolCallId: id,
+      toolName: "resolve_area",
+      input: JSON.stringify({ name: "Cuiaba" }),
+    });
+    vi.mocked(getChatModel).mockReturnValue(
+      new MockLanguageModelV4({
+        doGenerate: [
+          { content: [lookup("a"), lookup("b")], finishReason: { unified: "tool-calls", raw: undefined }, usage, warnings: [] },
+          { content: [{ type: "text", text: "Answer." }], finishReason: { unified: "stop", raw: undefined }, usage, warnings: [] },
+        ],
+      }),
+    );
+    const res = await POST(
+      new Request("http://localhost/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Forwarded-For": "203.0.113.7" },
+        body: JSON.stringify({ messages: [{ role: "user", content: "Cuiaba?" }], selection: null }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 });

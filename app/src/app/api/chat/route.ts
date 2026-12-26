@@ -48,7 +48,10 @@ export async function POST(req: Request): Promise<Response> {
   const limited = rateLimit("chat", req);
   if (limited) return limited;
   try {
-    const answer = await runAnalyst({ model, messages, selection });
+    // resolve_area runs in-process here, so its Geocoding calls are charged to the same per-client
+    // limit as POST /api/tools/resolve_area.
+    const allowGeocode = () => rateLimit("resolveArea", req) === null;
+    const answer = await runAnalyst({ model, messages, selection, allowGeocode });
     return json({ answer });
   } catch (e) {
     console.error("chat: model call failed", e);
