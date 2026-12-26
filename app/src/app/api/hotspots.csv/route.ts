@@ -8,12 +8,14 @@ import { rateLimit } from "@/lib/rate-limit";
 import { errorResponse } from "@/lib/series/request";
 
 async function handle(request: Request): Promise<Response> {
-  // Each download can be over 100 MB of egress, so it's rate limited per client (#52).
-  const limited = rateLimit("hotspotsCsv", request);
-  if (limited) return csvErrorResponse(request, limited);
   try {
     const req = await parseCsvRequest(request);
     checkHotspotRange(req);
+    // Each download can be over 100 MB of egress, so it's rate limited per client (#52). The token
+    // is taken after the cheap checks above, so a rejected request doesn't block the corrected one.
+    // Checking which region the cells are in can take seconds of CPU, so that stays behind the limit.
+    const limited = rateLimit("hotspotsCsv", request);
+    if (limited) return csvErrorResponse(request, limited);
     const body = await hotspotsCsvStream(req);
     return new Response(body, { headers: csvHeaders(csvFilename(req, "hotspots")) });
   } catch (err) {

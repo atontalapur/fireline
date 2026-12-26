@@ -1,3 +1,4 @@
+import { latLngToCell } from "h3-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SeriesResponse } from "@/lib/contracts";
 import {
@@ -187,6 +188,15 @@ describe("/api/hotspots.csv", () => {
     expect(error).toContain("https://storage.googleapis.com/b/public/v1/hotspots_pantanal.parquet");
   });
 
+  it("checks the range of a cell list without resolving every cell", async () => {
+    vi.stubEnv("DATA_BUCKET", "b");
+    const pantanal = latLngToCell(-17.5, -57.4, 6);
+    const punjab = latLngToCell(30.9, 75.8, 6);
+    const res = await formPost({ cells: [pantanal, punjab], start: "2020-01", end: "2021-01" });
+    expect(res.status).toBe(400);
+    expect(await res.text()).toMatch(/this range is 13 months\. .*\/hotspots_pantanal\.parquet/);
+  });
+
   it("answers form posts with plain text errors", async () => {
     vi.stubEnv("DATA_BUCKET", "");
     const tooLong = await formPost({ ...body, end: "2021-01" });
@@ -194,7 +204,7 @@ describe("/api/hotspots.csv", () => {
     expect(tooLong.headers.get("content-type")).toBe("text/plain; charset=utf-8");
     expect(await tooLong.text()).toMatch(/^Hotspot CSVs cover up to 12 months .* use the bulk Parquet files/);
 
-    for (let i = 1; i < LIMITS.hotspotsCsv.capacity; i++) await formPost({ ...body, end: "2021-01" });
+    for (let i = 0; i < LIMITS.hotspotsCsv.capacity; i++) await (await formPost(body)).body?.cancel();
     const limited = await formPost(body);
     expect(limited.status).toBe(429);
     expect(limited.headers.get("retry-after")).toBeTruthy();

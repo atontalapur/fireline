@@ -1,5 +1,5 @@
-// Rate limits on the routes that spend GCP credit (#52). The limit is taken before the body is
-// parsed, so invalid bodies still use up tokens and no data files are needed here.
+// Rate limits on the routes that spend GCP credit (#52). resolve_area takes its token before the
+// body is parsed; hotspots.csv takes it once the request has passed validation.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireTools } from "@/lib/fire-tools";
 import { LIMITS, clearRateLimits } from "@/lib/rate-limit";
@@ -39,9 +39,24 @@ describe("rate limits", () => {
       expect((await tool("get_series", {})).status).not.toBe(429);
   });
 
+  const hotspots = async (query: string) => {
+    const res = await hotspotsGet(
+      new Request(`http://localhost/api/hotspots.csv?${query}`, { headers: { "X-Forwarded-For": IP } }),
+    );
+    await res.body?.cancel();
+    return res.status;
+  };
+  const VALID = "region=pantanal&start=2020-01&end=2020-12";
+
   it("limits hotspots.csv per client", async () => {
-    const get = () => hotspotsGet(new Request("http://localhost/api/hotspots.csv", { headers: { "X-Forwarded-For": IP } }));
-    for (let i = 0; i < LIMITS.hotspotsCsv.capacity; i++) expect((await get()).status).toBe(400);
-    expect((await get()).status).toBe(429);
+    for (let i = 0; i < LIMITS.hotspotsCsv.capacity; i++) expect(await hotspots(VALID)).toBe(200);
+    expect(await hotspots(VALID)).toBe(429);
+  });
+
+  it("doesn't count invalid hotspots.csv requests", async () => {
+    const invalid = ["region=pantanal&start=2020-01", "region=nowhere&end=2020-12", "region=pantanal&start=2020-01&end=2021-01"];
+    for (let i = 0; i < LIMITS.hotspotsCsv.capacity; i++)
+      for (const query of invalid) expect(await hotspots(query)).toBe(400);
+    expect(await hotspots(VALID)).toBe(200);
   });
 });
