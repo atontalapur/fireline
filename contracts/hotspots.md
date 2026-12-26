@@ -3,7 +3,7 @@
 Cleaned FIRMS detections, one row per detection. Written by `pipeline/clean.py` (#7) to
 `processed/hotspots_clean.parquet` (hive-partitioned by `region`). `pipeline/export.py` (#12)
 publishes one file per region as `public/v1/hotspots_{region}.parquet`. Used by the hotspot CSV
-export and the map.
+export (up to 12 months per download; use this file for longer ranges) and the map.
 
 | column | type | null | notes |
 |---|---|---|---|

@@ -7,6 +7,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import { REGION_KEYS } from "@/lib/contracts";
 import type { GetSeriesOutput } from "@/lib/fire-tools";
+import { presetKeyFor } from "@/lib/fire-tools/area";
 import { daysInMonth } from "@/lib/series/compute";
 import type { FireToolSet } from "./example-answers";
 import { displayInput } from "./format";
@@ -19,6 +20,12 @@ const AREA_DESCRIPTION =
   `(${REGION_KEYS.join(", ")}) or an area_id returned by resolve_area.`;
 const Area = z.string().max(64).optional().describe(AREA_DESCRIPTION);
 const Ym = (what: string) => z.string().max(7).optional().describe(`${what} month, YYYY-MM`);
+
+/**
+ * Most Geocoding API calls (paid) one question may make (#52). The model can call a tool several
+ * times per step, so the step cap doesn't bound them.
+ */
+export const MAX_GEOCODES = 5;
 
 type AreaArgs = { region: string } | { cells: string[] };
 
@@ -53,8 +60,15 @@ export function compactSeries(s: GetSeriesOutput, windowed: boolean) {
   };
 }
 
-export function buildModelTools(opts: { selection: ChatSelection | null; tools: FireToolSet; trace: TraceEntry[] }) {
-  const { selection, tools, trace } = opts;
+export function buildModelTools(opts: {
+  selection: ChatSelection | null;
+  tools: FireToolSet;
+  trace: TraceEntry[];
+  /** Called before each Geocoding call; false refuses it (the client is over its rate limit). */
+  allowGeocode?: () => boolean;
+}) {
+  const { selection, tools, trace, allowGeocode = () => true } = opts;
+  let geocodes = 0;
   const areas = new Map<string, AreaArgs>();
 
   function resolveRef(area: string | undefined): AreaArgs {
@@ -71,6 +85,19 @@ export function buildModelTools(opts: { selection: ChatSelection | null; tools: 
     const known = areas.get(area);
     if (known) return known;
     throw new Error(`Unknown area "${area}". Use a preset key or call resolve_area first.`);
+  }
+
+  /** Count a lookup that will call the Geocoding API. Throws past a limit; the model gets the message as the tool result. */
+  function chargeGeocode(name: string): void {
+    if (presetKeyFor(name)) return;
+    if (geocodes >= MAX_GEOCODES)
+      throw new Error(
+        `Limit of ${MAX_GEOCODES} place lookups per question reached. Answer with the areas already resolved, ` +
+          "and tell the user which places are missing.",
+      );
+    if (!allowGeocode())
+      throw new Error("Too many place lookups from this user right now. Use a preset, or ask them to try again in a minute.");
+    geocodes++;
   }
 
   /** Build the shared-tool input, run it, and record the call (including failures) in the trace. */
@@ -104,7 +131,10 @@ export function buildModelTools(opts: { selection: ChatSelection | null; tools: 
         const out = await traced(
           "resolve_area",
           { name },
-          () => ({ name }),
+          () => {
+            chargeGeocode(name);
+            return { name };
+          },
           (i) => tools.resolve_area.execute(i),
           summarizeResolveArea,
         );

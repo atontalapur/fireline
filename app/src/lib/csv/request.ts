@@ -31,11 +31,31 @@ export function searchParamsFor(req: SeriesRequest): string {
   return p.toString().replaceAll("%2C", ",");
 }
 
+/** True for a native form POST (the dashboard's download buttons). */
+function isFormPost(request: Request): boolean {
+  const type = request.headers.get("content-type") ?? "";
+  return (
+    request.method === "POST" &&
+    (type.includes("application/x-www-form-urlencoded") || type.includes("multipart/form-data"))
+  );
+}
+
+/**
+ * Error response for the CSV routes. The browser shows the answer to a form POST as a document, so
+ * those get the `error` message as plain text; other callers keep the JSON. Status and headers stay.
+ */
+export async function csvErrorResponse(request: Request, res: Response): Promise<Response> {
+  if (!isFormPost(request)) return res;
+  const { error } = (await res.json()) as { error: string };
+  const headers = new Headers(res.headers);
+  headers.set("content-type", "text/plain; charset=utf-8");
+  return new Response(error, { status: res.status, headers });
+}
+
 export async function parseCsvRequest(request: Request): Promise<SeriesRequest> {
   if (request.method === "GET") return parseSeriesRequest(requestFromSearchParams(new URL(request.url).searchParams));
 
-  const type = request.headers.get("content-type") ?? "";
-  if (type.includes("application/x-www-form-urlencoded") || type.includes("multipart/form-data")) {
+  if (isFormPost(request)) {
     let raw: FormDataEntryValue | null;
     try {
       raw = (await request.formData()).get("request");

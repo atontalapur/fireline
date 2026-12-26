@@ -55,6 +55,8 @@ export async function runAnalyst(opts: {
   messages: ChatTurn[];
   selection: ChatSelection | null;
   tools?: FireToolSet;
+  /** See buildModelTools. */
+  allowGeocode?: () => boolean;
 }): Promise<ChatAnswer> {
   const trace: TraceEntry[] = [];
   const messages = normalizeTurns(opts.messages);
@@ -62,7 +64,12 @@ export async function runAnalyst(opts: {
     model: opts.model,
     instructions: buildInstructions(opts.selection),
     messages,
-    tools: buildModelTools({ selection: opts.selection, tools: opts.tools ?? fireTools, trace }),
+    tools: buildModelTools({
+      selection: opts.selection,
+      tools: opts.tools ?? fireTools,
+      trace,
+      allowGeocode: opts.allowGeocode,
+    }),
     stopWhen: isStepCount(MAX_STEPS),
     // Force a text answer on the last allowed step instead of ending on a tool call.
     prepareStep: ({ stepNumber }) => (stepNumber >= MAX_STEPS - 1 ? { toolChoice: "none" } : {}),

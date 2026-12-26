@@ -1,11 +1,18 @@
 // POST /api/tools/<name>: run one fire tool (#24). JSON in, JSON out. Used by the MCP server.
 import { fireTools, type FireToolName } from "@/lib/fire-tools";
+import { type LimitName, rateLimit } from "@/lib/rate-limit";
 import { errorResponse, readJson } from "@/lib/series/request";
+
+/** Tools that spend paid quota on each call, rate limited per client (#52). */
+const TOOL_LIMITS: Partial<Record<FireToolName, LimitName>> = { resolve_area: "resolveArea" };
 
 export async function POST(request: Request, ctx: RouteContext<"/api/tools/[name]">): Promise<Response> {
   const { name } = await ctx.params;
   if (!Object.hasOwn(fireTools, name))
     return Response.json({ error: `unknown tool ${name}; tools: ${Object.keys(fireTools).join(", ")}` }, { status: 404 });
+  const limit = TOOL_LIMITS[name as FireToolName];
+  const limited = limit && rateLimit(limit, request);
+  if (limited) return limited;
   const tool = fireTools[name as FireToolName];
   try {
     const parsed = tool.inputSchema.safeParse(await readJson(request));

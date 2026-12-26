@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { latLngToCell } from "h3-js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SeriesResponse } from "@/lib/contracts";
 import {
   ANALYTICS_COLUMNS,
@@ -9,8 +10,10 @@ import {
   csvFilename,
   headerComment,
 } from "@/lib/csv/format";
-import { nextMonthStart } from "@/lib/csv/hotspots";
+import { hotspotsCsvStream, nextMonthStart } from "@/lib/csv/hotspots";
+import { MAX_HOTSPOT_MONTHS, monthsInRange } from "@/lib/csv/range";
 import { requestFromSearchParams } from "@/lib/csv/request";
+import { LIMITS, clearRateLimits } from "@/lib/rate-limit";
 import { GET as analyticsGET, POST as analyticsPOST } from "@/app/api/analytics.csv/route";
 import { GET as hotspotsGET, POST as hotspotsPOST } from "@/app/api/hotspots.csv/route";
 
@@ -90,6 +93,15 @@ describe("csv formatting", () => {
 
 const body = { region: "pantanal", cells: null, start: "2020-01", end: "2020-12", baseline: [2003, 2022] };
 
+describe("monthsInRange", () => {
+  it("counts both ends", () => {
+    expect(monthsInRange({ start: "2024-05", end: "2024-05" })).toBe(1);
+    expect(monthsInRange({ start: "2024-01", end: "2024-12" })).toBe(12);
+    expect(monthsInRange({ start: "2023-11", end: "2024-02" })).toBe(4);
+    expect(monthsInRange({ start: "2000-11", end: "2026-10" })).toBe(312);
+  });
+});
+
 describe("/api/analytics.csv", () => {
   it("POST JSON", async () => {
     const res = await analyticsPOST(
@@ -146,10 +158,60 @@ describe("/api/analytics.csv", () => {
       }),
     );
     expect(form.status).toBe(400);
+    expect(form.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(await form.text()).toBe("form field `request` must be JSON");
   });
 });
 
 describe("/api/hotspots.csv", () => {
+  beforeEach(() => clearRateLimits());
+  afterEach(() => vi.unstubAllEnvs());
+
+  const formPost = (req: unknown) =>
+    hotspotsPOST(
+      new Request("http://localhost/api/hotspots.csv", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ request: JSON.stringify(req) }).toString(),
+      }),
+    );
+
+  it("rejects ranges over the cap and names the bulk file", async () => {
+    vi.stubEnv("DATA_BUCKET", "b");
+    const url = (end: string) => `http://localhost/api/hotspots.csv?region=pantanal&start=2020-01&end=${end}`;
+    expect((await hotspotsGET(new Request(url("2020-12")))).status).toBe(200);
+    const res = await hotspotsGET(new Request(url("2021-01")));
+    expect(res.status).toBe(400);
+    const { error } = (await res.json()) as { error: string };
+    expect(error).toContain(`up to ${MAX_HOTSPOT_MONTHS} months`);
+    expect(error).toContain("13 months");
+    expect(error).toContain("https://storage.googleapis.com/b/public/v1/hotspots_pantanal.parquet");
+  });
+
+  it("checks the range of a cell list without resolving every cell", async () => {
+    vi.stubEnv("DATA_BUCKET", "b");
+    const pantanal = latLngToCell(-17.5, -57.4, 6);
+    const punjab = latLngToCell(30.9, 75.8, 6);
+    const res = await formPost({ cells: [pantanal, punjab], start: "2020-01", end: "2021-01" });
+    expect(res.status).toBe(400);
+    expect(await res.text()).toMatch(/this range is 13 months\. .*\/hotspots_pantanal\.parquet/);
+  });
+
+  it("answers form posts with plain text errors", async () => {
+    vi.stubEnv("DATA_BUCKET", "");
+    const tooLong = await formPost({ ...body, end: "2021-01" });
+    expect(tooLong.status).toBe(400);
+    expect(tooLong.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(await tooLong.text()).toMatch(/^Hotspot CSVs cover up to 12 months .* use the bulk Parquet files/);
+
+    for (let i = 0; i < LIMITS.hotspotsCsv.capacity; i++) await (await formPost(body)).body?.cancel();
+    const limited = await formPost(body);
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toBeTruthy();
+    expect(limited.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(await limited.text()).toMatch(/^Too many requests\. Try again in \d+ s\.$/);
+  });
+
   it("streams detections with k for VIIRS months after the switch", async () => {
     const res = await hotspotsPOST(
       new Request("http://localhost/api/hotspots.csv", {
@@ -185,9 +247,10 @@ describe("/api/hotspots.csv", () => {
     }
   });
 
-  it("streams in more than one chunk for the full record", async () => {
-    const res = await hotspotsGET(new Request("http://localhost/api/hotspots.csv?region=pantanal&start=2000-11&end=2026-10"));
-    const reader = res.body!.getReader();
+  it("streams in more than one chunk", async () => {
+    // Straight from the stream: the mock needs its full record for several chunks, which the route caps.
+    const stream = await hotspotsCsvStream({ region: "pantanal", cells: null, start: "2000-11", end: "2026-10", baseline: [2003, 2022] });
+    const reader = stream.getReader();
     let chunks = 0;
     let text = "";
     const dec = new TextDecoder();
@@ -216,7 +279,7 @@ describe("/api/hotspots.csv", () => {
   });
 
   it("404 when the region has no hotspot file", async () => {
-    const res = await hotspotsGET(new Request("http://localhost/api/hotspots.csv?region=punjab&end=2024-01"));
+    const res = await hotspotsGET(new Request("http://localhost/api/hotspots.csv?region=punjab&start=2024-01&end=2024-01"));
     expect(res.status).toBe(404);
   });
 });
