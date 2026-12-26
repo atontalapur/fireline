@@ -1,0 +1,2 @@
+# Use the pipeline ruff settings for the script tests.
+extend = "../pipeline/pyproject.toml"

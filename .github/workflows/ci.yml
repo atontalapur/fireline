@@ -35,14 +35,16 @@ jobs:
         working-directory: pipeline
         run: uv sync --frozen
       - name: Lint
-        run: uv run --frozen --project pipeline ruff check pipeline contracts
+        run: uv run --frozen --project pipeline ruff check pipeline contracts scripts
       - name: Format
-        run: uv run --frozen --project pipeline ruff format --check pipeline contracts
+        run: uv run --frozen --project pipeline ruff format --check pipeline contracts scripts
       - name: Pipeline tests
         working-directory: pipeline
         run: uv run --frozen pytest -q
       - name: Contract mock tests
         run: uv run --frozen --project pipeline pytest -q contracts/test_mock.py
+      - name: Script tests
+        run: uv run --frozen --project pipeline pytest -q scripts/test_scripts.py
 
   app:
     name: App
