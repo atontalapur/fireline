@@ -1,6 +1,7 @@
 """A2: clean FIRMS detections, assign local solar date, clip to the demo regions.
 
-Reads raw FIRMS CSVs from RAW_DIR/firms/{product}/{sensor}/{country}/*.csv and writes
+Reads raw FIRMS CSVs from RAW_DIR/firms/{product}/{sensor}/{country}/*.csv, for the products in
+common.PUBLISHED_PRODUCTS (standard data only, so the NRT rules below are dormant), and writes
 PROCESSED_DIR/hotspots_clean.parquet, hive-partitioned by region, with the hotspots contract
 columns.
 
@@ -29,6 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import resource
 from pathlib import Path
 
 import duckdb
@@ -43,6 +45,10 @@ OUTPUT_NAME = "hotspots_clean.parquet"
 STATIC_MIN_MONTH_SHARE = 0.5
 STATIC_MIN_YEARS = 5
 MODIS_HIGH_CONFIDENCE = 80
+# DuckDB keeps every file of a multi-file read_csv open until the query ends (about 1.5 handles
+# per file, at any thread count), and macOS shells default to 256 open files.
+OPEN_FILES_PER_CSV = 2
+MIN_OPEN_FILES = 4096
 
 # Raw FIRMS satellite codes -> contract sensor codes. Codes vary between FIRMS files.
 SATELLITE_CODES: dict[str, str] = {
@@ -152,14 +158,40 @@ def load_regions(con: duckdb.DuckDBPyConnection, path: Path = common.REGIONS_GEO
         )
 
 
-def read_raw(con: duckdb.DuckDBPyConnection, raw_dir: Path = common.RAW_DIR) -> int:
-    """Create view `raw_in` over all FIRMS CSVs, with product/sensor_dir/country from the path.
+def raise_open_file_limit(need: int) -> int:
+    """Raise this process's soft open-file limit to at least `need`, capped at the hard limit.
 
-    Returns the number of files found.
+    Returns the soft limit in effect afterwards.
     """
-    files = sorted(str(p) for p in (Path(raw_dir) / "firms").glob("*/*/*/*.csv"))
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if soft == resource.RLIM_INFINITY or soft >= need:
+        return soft
+    target = need if hard == resource.RLIM_INFINITY else min(need, hard)
+    try:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (target, hard))
+    except (ValueError, OSError) as exc:
+        log.warning("could not raise the open-file limit from %d to %d: %s", soft, target, exc)
+        return soft
+    log.info("raised the open-file limit from %d to %d", soft, target)
+    return target
+
+
+def read_raw(
+    con: duckdb.DuckDBPyConnection,
+    raw_dir: Path = common.RAW_DIR,
+    products: tuple[str, ...] = common.PUBLISHED_PRODUCTS,
+) -> int:
+    """Create view `raw_in` over the FIRMS CSVs of `products`.
+
+    product/sensor_dir/country come from the path. Returns the number of files found.
+    """
+    firms = Path(raw_dir) / "firms"
+    files = sorted(str(p) for product in products for p in firms.glob(f"{product}/*/*/*.csv"))
     if not files:
-        raise FileNotFoundError(f"no FIRMS CSVs under {raw_dir}/firms")
+        raise FileNotFoundError(f"no {'/'.join(products)} FIRMS CSVs under {firms}")
+    need = max(MIN_OPEN_FILES, OPEN_FILES_PER_CSV * len(files) + 256)
+    if raise_open_file_limit(need) < need:
+        log.warning("%d raw CSVs may exceed the open-file limit; see `ulimit -n`", len(files))
     pattern = r"firms/([^/]+)/([^/]+)/([^/]+)/[^/]+$"
     file_list = ", ".join("'" + f.replace("'", "''") + "'" for f in files)
     con.execute(

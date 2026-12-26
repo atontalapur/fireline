@@ -6,10 +6,14 @@ SP: yearly country CSVs from https://firms.modaps.eosdis.nasa.gov/data/country/
     folder. FIRMS does not publish viirs-jpss2 (NOAA-21) country files, so those are listed as
     missing and need a manual FIRMS Archive Download request.
 NRT: FIRMS area API over each region bbox, 5-day chunks, only for dates after the SP coverage
-    of that sensor and country. Skipped when FIRMS_MAP_KEY is empty.
+    of that sensor and country. Skipped when FIRMS_MAP_KEY is empty. Chunks are cached under
+    chunks/ and merged into one CSV per sensor, region and year, so a scan opens a few dozen
+    files instead of hundreds. NRT is a local cache only: clean.py and later stages read just
+    common.PUBLISHED_PRODUCTS.
 
 Outputs:
     RAW_DIR/firms/{SP,NRT}/{sensor}/{country}/{name}.csv
+    RAW_DIR/firms/NRT/{sensor}/{country}/chunks/{source}_{region}_{start}_{end}.csv  (cache)
     RAW_DIR/manifest.json
 
 Usage:
@@ -26,6 +30,7 @@ import io
 import json
 import logging
 import os
+import re
 import time
 from collections import deque
 from collections.abc import Callable, Iterable
@@ -68,6 +73,12 @@ NRT_EARLIEST: dict[str, date] = {
     "VIIRS_NOAA21": date(2023, 3, 1),
 }
 NRT_CHUNK_DAYS = 5  # area API maximum day_range
+# Chunks are cached one level below the merged files, out of clean.py's firms/*/*/*/*.csv glob.
+NRT_CHUNK_DIR = "chunks"
+_NRT_CHUNK_NAME = re.compile(
+    r"^(?P<source>[A-Z0-9_]+_NRT)_(?P<region>[a-z_]+)_(?P<start>\d{4}-\d{2}-\d{2})_\d{4}-\d{2}-\d{2}\.csv$"
+)
+_NRT_MERGED_NAME = re.compile(r"^[A-Z0-9_]+_NRT_[a-z_]+_\d{4}\.csv$")
 NRT_SETTLE_DAYS = 2  # chunks ending this close to today are re-fetched on every run
 # FIRMS allows 5,000 transactions per 10 minutes. Count each call as day_range transactions
 # (conservative) and stay at half the limit.
@@ -92,6 +103,14 @@ STATS_NAME = ".file_stats.json"
 
 
 # --------------------------------------------------------------------------- HTTP
+
+_KEY_IN_URL = re.compile(r"(/api/(?:area|data_availability)/csv/)[^/\s]+")
+
+
+def redact(value: object, key: str = "") -> str:
+    """str(value) without the FIRMS key in API URLs, and without `key` anywhere in the text."""
+    text = _KEY_IN_URL.sub(r"\1[redacted]", str(value))
+    return text.replace(key, "[redacted]") if key else text
 
 
 class Fetcher:
@@ -127,11 +146,24 @@ class Fetcher:
             raise err
         delay = self.backoff * 2**attempt
         log.warning(
-            "retry %d/%d in %.0fs for %s: %s", attempt + 1, self.max_retries, delay, url, err
+            "retry %d/%d in %.0fs for %s: %s",
+            attempt + 1,
+            self.max_retries,
+            delay,
+            redact(url),
+            redact(err),
         )
         self.sleep(delay)
 
     def get(self, url: str, headers: dict | None = None, stream: bool = False) -> requests.Response:
+        try:
+            return self._get(url, headers, stream)
+        except requests.RequestException as exc:
+            clean = type(exc)(redact(exc))
+        # Raised outside the except block, so the original error is not chained to it.
+        raise clean
+
+    def _get(self, url: str, headers: dict | None, stream: bool) -> requests.Response:
         for attempt in range(self.max_retries + 1):
             self._wait_turn()
             self.requests_made += 1
@@ -456,7 +488,14 @@ class NRTChunk:
 
     @property
     def relpath(self) -> str:
+        """Download cache path, one level below what clean.py reads."""
         name = f"{self.source}_{self.region}_{self.start}_{self.end}.csv"
+        return f"firms/NRT/{self.sensor}/{self.country}/{NRT_CHUNK_DIR}/{name}"
+
+    @property
+    def merged_relpath(self) -> str:
+        """The merged yearly file this chunk ends up in (see merge_nrt_chunks)."""
+        name = f"{self.source}_{self.region}_{self.start.year}.csv"
         return f"firms/NRT/{self.sensor}/{self.country}/{name}"
 
     def url(self, map_key: str) -> str:
@@ -512,7 +551,7 @@ def fetch_availability(fetcher: Fetcher, map_key: str) -> dict[str, tuple[date, 
         }
     except (requests.RequestException, ValueError, KeyError, AttributeError) as exc:
         # Availability only narrows the request window; fall back to NRT_EARLIEST.
-        log.warning("could not read FIRMS data availability: %s", exc)
+        log.warning("could not read FIRMS data availability: %s", redact(exc, map_key))
         return {}
 
 
@@ -534,10 +573,74 @@ def download_nrt(
         budget.spend(c.days)
         text = fetcher.get(c.url(map_key)).text
         if not text.startswith("latitude"):
-            raise RuntimeError(f"FIRMS area API error for {c.source} {c.region}: {text[:200]!r}")
+            detail = redact(text, map_key)[:200]
+            raise RuntimeError(f"FIRMS area API error for {c.source} {c.region}: {detail!r}")
         _write_atomic(path, text)
         n += 1
     return n
+
+
+def migrate_flat_nrt_chunks(raw_dir: Path) -> int:
+    """Move chunk files from the old flat layout (next to the merged files) into chunks/."""
+    moved = 0
+    for path in sorted((raw_dir / "firms" / "NRT").glob("*/*/*.csv")):
+        if _NRT_CHUNK_NAME.match(path.name):
+            dest = path.parent / NRT_CHUNK_DIR / path.name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            path.replace(dest)
+            moved += 1
+    if moved:
+        log.info("moved %d NRT chunks into %s/ folders", moved, NRT_CHUNK_DIR)
+    return moved
+
+
+def _read_nrt_chunk(path: Path) -> pd.DataFrame:
+    df = pd.read_csv(path, dtype=str, keep_default_na=False)
+    if "acq_date" not in df.columns:
+        raise ValueError("no acq_date column")
+    return df
+
+
+def merge_nrt_chunks(raw_dir: Path) -> tuple[int, set[str]]:
+    """Write one CSV per sensor, region and chunk start year from the cached NRT chunks.
+
+    clean.py reads every CSV under firms/*/*/* in a single DuckDB scan that keeps a file handle
+    per file open, so hundreds of 5-day chunks exceed the macOS default limit of 256. Built from
+    whatever is on disk, so it also runs when the NRT download is skipped. A chunk that cannot be
+    read is logged and left out. Merged files with no readable chunks are deleted. Returns the
+    number of merged files written and the relpaths of the unreadable chunks.
+    """
+    base = raw_dir / "firms" / "NRT"
+    groups: dict[Path, list[pd.DataFrame]] = {}
+    unreadable: set[str] = set()
+    for path in sorted(base.glob(f"*/*/{NRT_CHUNK_DIR}/*.csv")):
+        m = _NRT_CHUNK_NAME.match(path.name)
+        if m:
+            name = f"{m['source']}_{m['region']}_{m['start'][:4]}.csv"
+            target = path.parent.parent / name
+            try:
+                frame = _read_nrt_chunk(path)
+            except (OSError, ValueError) as exc:
+                rel = path.relative_to(raw_dir).as_posix()
+                log.warning(
+                    "skipping unreadable NRT chunk %s (%s); %s is incomplete. Delete the chunk to "
+                    "fetch it again",
+                    rel,
+                    exc,
+                    target.relative_to(raw_dir).as_posix(),
+                )
+                unreadable.add(rel)
+                continue
+            groups.setdefault(target, []).append(frame)
+    for path in base.glob("*/*/*.csv"):
+        if _NRT_MERGED_NAME.match(path.name) and path not in groups:
+            log.info("removing stale merged NRT file %s", path.relative_to(raw_dir).as_posix())
+            path.unlink()
+    for target, frames in groups.items():
+        # Columns can differ between chunks (FIRMS adds fields), so align them by name.
+        merged = pd.concat(frames, ignore_index=True).fillna("")
+        _write_atomic(target, merged.to_csv(index=False))
+    return len(groups), unreadable
 
 
 def prune_stale_nrt(chunks: list[NRTChunk], raw_dir: Path, sensors: Iterable[str]) -> int:
@@ -548,7 +651,7 @@ def prune_stale_nrt(chunks: list[NRTChunk], raw_dir: Path, sensors: Iterable[str
         base = raw_dir / "firms" / "NRT" / sensor
         if not base.exists():
             continue
-        for path in base.rglob("*.csv"):
+        for path in base.glob(f"*/{NRT_CHUNK_DIR}/*.csv"):
             rel = path.relative_to(raw_dir).as_posix()
             if rel not in keep:
                 log.info("removing stale NRT chunk %s", rel)
@@ -562,20 +665,26 @@ def nrt_entries(
     windows: dict[tuple[str, str], tuple[date, date]],
     raw_dir: Path,
     stats: StatsCache,
+    unreadable: Iterable[str] = (),
 ) -> list[dict]:
+    """One manifest entry per window. Chunks in `unreadable` count as missing."""
     entries = []
     for (sensor, region), (start, end) in sorted(windows.items()):
         mine = [c for c in chunks if (c.sensor, c.region) == (sensor, region)]
-        present = [c for c in mine if (raw_dir / c.relpath).exists()]
+        present = [
+            c for c in mine if c.relpath not in unreadable and (raw_dir / c.relpath).exists()
+        ]
         if not present:
             continue
+        merged = sorted({c.merged_relpath for c in present})
         entry = summarize(
             "NRT",
             sensor,
             common.REGIONS[region]["country"],
-            [(c.relpath, stats.get(c.relpath)) for c in present],
+            [(rel, stats.get(rel)) for rel in merged],
         )
         entry["region"] = region
+        entry["chunks"] = len(present)
         entry["coverage_start"] = str(start)
         entry["coverage_end"] = str(end)
         entry["complete"] = len(present) == len(mine)
@@ -649,8 +758,11 @@ def run(
     stats = StatsCache(raw_dir)
     entries = sp_entries(full_plan, listing, raw_dir, stats, today)
 
+    migrate_flat_nrt_chunks(raw_dir)
     n_nrt = 0
     nrt = []
+    chunks: list[NRTChunk] = []
+    windows: dict[tuple[str, str], tuple[date, date]] = {}
     if skip_nrt:
         log.info("NRT skipped (--skip-nrt)")
     elif not map_key:
@@ -663,7 +775,10 @@ def run(
         prune_stale_nrt(chunks, raw_dir, NRT_SOURCES)
         n_nrt = download_nrt(chunks, fetcher, raw_dir, map_key, today)
         log.info("NRT: downloaded %d chunks", n_nrt)
-        nrt = nrt_entries(chunks, windows, raw_dir, stats)
+    n_merged, unreadable = merge_nrt_chunks(raw_dir)
+    log.info("NRT: wrote %d merged files", n_merged)
+    if chunks:
+        nrt = nrt_entries(chunks, windows, raw_dir, stats, unreadable)
 
     stats.save()
     manifest_path = write_manifest(raw_dir, entries + nrt, missing)

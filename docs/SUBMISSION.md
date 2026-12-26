@@ -75,11 +75,11 @@ Fireline answers one question for any area: how much has it burned each month si
 
 **How it works**
 
-1. Data: FIRMS MODIS Collection 6.1 and VIIRS 375 m (Suomi NPP, NOAA-20, NOAA-21) hotspots, standard (science-quality) files for the archive and near-real-time data for recent months.
+1. Data: FIRMS MODIS Collection 6.1 and VIIRS 375 m (Suomi NPP, NOAA-20, NOAA-21) hotspots, standard (science-quality) files only.
 2. Cleaning: keep vegetation fires (type 0), MODIS confidence 30 or higher, VIIRS nominal or high confidence. Each detection gets a local solar date.
 3. Common unit: a fire cell-day is one H3 resolution-8 cell (about 0.74 km², close to one MODIS pixel) with at least one detection from one satellite on one local day. Several VIIRS points in one cell count once, so the smaller VIIRS pixel no longer inflates the count. MODIS = Terra + Aqua. VIIRS = the mean over the VIIRS satellites flying that day, so a new satellite does not add fire.
 4. Calibration: for each region and calendar month, k = total MODIS cell-days / total VIIRS cell-days over 2012-2019, when both sensors flew. Thin strata are shrunk toward the region-wide k. 90% bands come from resampling whole years 1,000 times.
-5. Splice: observed MODIS through December 2019, k x VIIRS from January 2020. The Terra-only months (November 2000 to June 2002) are scaled to Terra + Aqua. The series keeps running after MODIS ends with no code change. Months built from near-real-time data are marked provisional.
+5. Splice: observed MODIS through December 2019, k x VIIRS from January 2020. The Terra-only months (November 2000 to June 2002) are scaled to Terra + Aqua. The series keeps running after MODIS ends with no code change.
 6. Storage: H3 resolution-6 cells by month in Parquet. Baselines (2003-2022 by default) and anomalies are computed at query time for whatever area you pick.
 7. Validation: overlap bias before and after harmonization, leave-one-year-out error, a forward test on 2020 onward, and change-point tests at the seam and at placebo dates. Over 2012-2019 the raw VIIRS/MODIS ratio is 2.18x in the Pantanal, 2.98x in Western Canada and 4.44x in Punjab; after harmonization it is 1.06x, 1.18x and 1.14x. Leave-one-year-out r (log monthly counts) is 0.98, 0.98 and 0.97, and the forward test on 2020-2025 gives 0.99, 0.99 and 0.98. The seam test turned out to be uninformative: placebo dates give before/after ratios from 0.50x to 11.2x, so it mostly measures real year-to-year swings in fire, and we do not rely on it.
 8. Independent check against ESA Sentinel-3 SLSTR fire radiative power detections for the Pantanal, September 2020 to December 2025 (64 months). Spearman r with the harmonized series is 0.866, and the peak fire month matches in 4 of 5 years.
@@ -90,9 +90,9 @@ Fire agencies, land managers and researchers can compare 2024 with 2005 without 
 
 **Limitations**
 
-MODIS and VIIRS cross at different times of day, Terra and Aqua orbits have drifted since about 2020, near-real-time months are provisional, small areas are noisy, and a before/after test at the 2020 seam cannot separate a sensor artifact from a real change in fire. The current release covers data through December 2025 and does not yet include NOAA-21. The method page covers each of these.
+MODIS and VIIRS cross at different times of day, Terra and Aqua orbits have drifted since about 2020, small areas are noisy, and a before/after test at the 2020 seam cannot separate a sensor artifact from a real change in fire. The current release covers data through December 2025 and does not yet include NOAA-21. The method page covers each of these.
 
-> Update the last sentence if the NRT top-up (needs a FIRMS MAP_KEY) or the NOAA-21 archive request lands before submission.
+> Update the last sentence if the NOAA-21 archive request lands before submission.
 
 **Tools and languages**
 
@@ -127,23 +127,22 @@ Yes.
 
 NASA FIRMS (Fire Information for Resource Management System) active fire hotspots are the core of Fireline. Every number in the app comes from them.
 
-- MODIS Collection 6.1 active fires, Terra and Aqua, 1 km, November 2000 to present.
+- MODIS Collection 6.1 active fires, Terra and Aqua, 1 km, November 2000 to December 2025.
   - Standard (science-quality) monthly locations, MCD14ML, built from MOD14 (https://doi.org/10.5067/MODIS/MOD14.061) and MYD14 (https://doi.org/10.5067/MODIS/MYD14.061)
-  - Near-real-time, MCD14DL: https://doi.org/10.5067/FIRMS/MODIS/MCD14DL.NRT.0061
 - VIIRS 375 m I-band active fires, Collection 2.
-  - Suomi NPP (2012 to November 2026), standard monthly locations VNP14IMGML (from VNP14IMG, https://doi.org/10.5067/VIIRS/VNP14IMG.002) and near-real-time VNP14IMGTDL_NRT (https://doi.org/10.5067/FIRMS/VIIRS/VNP14IMGT_NRT.002)
-  - NOAA-20, standard VJ114IMGML (from VJ114IMG, https://doi.org/10.5067/VIIRS/VJ114IMG.002) and near-real-time VJ114IMGTDL_NRT (https://doi.org/10.5067/FIRMS/VIIRS/VJ114IMGT_NRT.002)
-  - NOAA-21, standard VJ214IMGML (from VJ214IMG, https://doi.org/10.5067/VIIRS/VJ214IMG.002) and near-real-time VJ214IMGTDL_NRT (https://doi.org/10.5067/VIIRS/VJ214IMG_NRT.002)
+  - Suomi NPP (2012 to December 2025), standard monthly locations VNP14IMGML (from VNP14IMG, https://doi.org/10.5067/VIIRS/VNP14IMG.002)
+  - NOAA-20, standard VJ114IMGML (from VJ114IMG, https://doi.org/10.5067/VIIRS/VJ114IMG.002)
+  - NOAA-21, standard VJ214IMGML (from VJ214IMG, https://doi.org/10.5067/VIIRS/VJ214IMG.002)
 
-We use both sensors over their 2012-2019 overlap to calibrate VIIRS to MODIS, then extend the MODIS-equivalent record on VIIRS. Standard files cover the archive. Near-real-time data fills recent months, which the app marks as provisional.
+We use both sensors over their 2012-2019 overlap to calibrate VIIRS to MODIS, then extend the MODIS-equivalent record on VIIRS. Standard files cover the archive. Near-real-time data is not used, so the record ends in December 2025.
 
 We acknowledge the use of data from the NASA LANCE FIRMS (https://earthdata.nasa.gov/firms), part of the NASA Earth Science Data and Information System (ESDIS).
 
 Algorithm references: Giglio, Schroeder and Justice (2016), Remote Sensing of Environment 178:31-41; Schroeder et al. (2014), Remote Sensing of Environment 143:85-96, https://doi.org/10.1016/j.rse.2013.12.008.
 
-> The FIRMS standard "ML" files (MCD14ML, VNP14IMGML, VJ114IMGML, VJ214IMGML) have no DOI of their own that resolves (checked Nov 15, 2026), so the parent Level-2 DOIs are cited. NRT DOIs are from the FIRMS product pages on earthdata.nasa.gov.
+> The FIRMS standard "ML" files (MCD14ML, VNP14IMGML, VJ114IMGML, VJ214IMGML) have no DOI of their own that resolves (checked Nov 15, 2026), so the parent Level-2 DOIs are cited.
 >
-> The current data run uses standard files through 31 Dec 2025 for Terra, Aqua, Suomi NPP and NOAA-20 only. NOAA-21 is not on the FIRMS country archive (needs an archive request) and the NRT top-up needs a FIRMS MAP_KEY. If either is still missing at submission, drop the NOAA-21 line and the near-real-time sentence above.
+> The current data run uses standard files through 31 Dec 2025 for Terra, Aqua, Suomi NPP and NOAA-20 only. NOAA-21 is not on the FIRMS country archive (needs an archive request). If it is still missing at submission, drop the NOAA-21 line above.
 >
 > No Planetary Computer MODIS product is used. If one is added (for example `modis-14A1-061`), list it here with its DOI.
 

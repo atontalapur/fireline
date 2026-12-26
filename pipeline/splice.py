@@ -20,7 +20,6 @@ TERRA_ONLY_START are dropped.
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 from collections.abc import Iterable
 from datetime import date
@@ -142,18 +141,14 @@ def _normalize_provisional(provisional_months) -> set[tuple[str, pd.Timestamp]]:
     return out
 
 
-def provisional_from_manifest(manifest: dict | Path) -> set[tuple[str, pd.Timestamp]]:
+def provisional_from_manifest(manifest: dict | None) -> set[tuple[str, pd.Timestamp]]:
     """(region, month) pairs that rely on NRT data, from A1's RAW_DIR/manifest.json.
 
     For each NRT entry, months from the day after the matching SP entry (same sensor and
     country) ends through the NRT last_date are provisional. Countries map to regions via
     common.REGIONS.
     """
-    if isinstance(manifest, Path):
-        if not manifest.exists():
-            return set()
-        manifest = json.loads(manifest.read_text())
-    entries = manifest.get("entries", [])
+    entries = (manifest or {}).get("entries", [])
     by_country: dict[str, list[str]] = {}
     for region, meta in common.REGIONS.items():
         by_country.setdefault(meta["country"].lower(), []).append(region)
@@ -424,7 +419,7 @@ def main() -> None:
 
     cell_days = pd.read_parquet(args.cell_days)
     calibration = pd.read_parquet(args.calibration)
-    provisional = provisional_from_manifest(args.manifest)
+    provisional = provisional_from_manifest(common.published_manifest(args.manifest))
     monthly = splice(cell_days, calibration, args.switch_month, provisional)
     write_monthly(monthly, args.out)
     log.info("wrote %s (%d rows)", args.out, len(monthly))
