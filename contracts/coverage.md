@@ -16,7 +16,7 @@ no fire or no data. This table answers that.
 | viirs_valid_days | INTEGER | no | days with at least one VIIRS satellite operating |
 
 One row for every region and every month from 2000-11 (`common.TERRA_ONLY_START`) through the
-last month with data, including months with zero fire. Primary key: (region, month). Sort order:
+last month with data (never past `common.RECORD_END`, 2025-12-31), including months with zero fire. Primary key: (region, month). Sort order:
 region, month. All counts are 0 to days in month, and `modis_valid_days` and `viirs_valid_days`
 are each `<= valid_days`.
 

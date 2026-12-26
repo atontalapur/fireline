@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import date
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -45,6 +46,9 @@ SENSORS = MODIS_SENSORS + VIIRS_SENSORS
 # FIRMS products in the published record. Near-real-time (NRT) files are downloaded and cached, but
 # provisional data is not published, so every stage after download.py ignores them.
 PUBLISHED_PRODUCTS = ("SP",)
+# Last local solar date in the published record. Move it to a month end when FIRMS has released
+# standard data for the whole month.
+RECORD_END = date(2025, 12, 31)
 
 # Method parameters (see issue #1 and docs/METHOD.md).
 MODIS_MIN_CONFIDENCE = 30

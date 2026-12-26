@@ -38,4 +38,5 @@ export (up to 12 months per download; use this file for longer ranges) and the m
   `common.VIIRS_KEEP_CONFIDENCE` (`n`, `h`). So `low` does not appear in the cleaned output; it is
   kept in the enum for completeness.
 - Inside the region polygon in `pipeline/regions.geojson`.
+- `local_date` on or before `common.RECORD_END` (2025-12-31).
 - Where SP and NRT overlap for a date, SP wins. Both are never kept.

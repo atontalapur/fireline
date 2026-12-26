@@ -137,6 +137,23 @@ def test_cached_nrt_does_not_change_the_published_series(tmp_path, monkeypatch, 
     assert set(hotspots["product"]) == {"SP"}
 
 
+@pytest.mark.parametrize("cached", [False, True], ids=["sp_only", "nrt_cached"])
+@pytest.mark.parametrize("listed", [False, True], ids=["no_map_key", "map_key"])
+def test_record_ends_in_december_2025(tmp_path, monkeypatch, cached, listed):
+    # 20:00 UTC on 31 December is already 1 January in local solar time in Punjab.
+    monthly, coverage, hotspots = run_pipeline(
+        tmp_path, monkeypatch, cached=cached, listed=listed, sp_extra=["2025-12-31 2000"]
+    )
+    december = pd.Timestamp("2025-12-01")
+    assert coverage["month"].max() == december
+    last = coverage[coverage["month"] == december].iloc[0]
+    assert last["valid_days"] == 31
+    assert monthly["month"].max() == december
+    assert hotspots["local_date"].max() <= pd.Timestamp("2025-12-31")
+    assert not monthly["provisional"].any()
+    assert (monthly["harmonized"] > 0).all()
+
+
 def test_nrt_rows_in_an_old_hotspots_file_are_ignored(tmp_path, monkeypatch):
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
@@ -144,5 +161,20 @@ def test_nrt_rows_in_an_old_hotspots_file_are_ignored(tmp_path, monkeypatch):
     old_rows = [("NRT", "2025-06-02"), ("NRT", "2026-09-01")]
     got = run_pipeline(tmp_path / "b", monkeypatch, cached=False, listed=False, old_rows=old_rows)
     assert set(got[2]["product"]) == {"SP", "NRT"}  # the old file really holds NRT rows
+    pd.testing.assert_frame_equal(got[0], expected[0])
+    pd.testing.assert_frame_equal(got[1], expected[1])
+
+
+@pytest.mark.parametrize("manifest", [True, False], ids=["manifest", "no_manifest"])
+def test_january_rows_in_an_old_hotspots_file_are_ignored(tmp_path, monkeypatch, manifest):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    if not manifest:
+        monkeypatch.setattr(common, "published_manifest", lambda path: None)
+    expected = run_pipeline(tmp_path / "a", monkeypatch, cached=False, listed=False)
+    got = run_pipeline(
+        tmp_path / "b", monkeypatch, cached=False, listed=False, old_rows=[("SP", "2026-01-01")]
+    )
+    assert got[2]["local_date"].max() == pd.Timestamp("2026-01-01")  # the old file really has it
     pd.testing.assert_frame_equal(got[0], expected[0])
     pd.testing.assert_frame_equal(got[1], expected[1])

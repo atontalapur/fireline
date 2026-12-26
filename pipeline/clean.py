@@ -13,6 +13,8 @@ Rules (issue #7):
   window for the same sensor and region. SP and NRT files are cut by UTC date, so the window is
   compared on UTC date, not local date. The window comes from the SP rows themselves, widened by
   RAW_DIR/manifest.json when present.
+- Rows with a local_date after common.RECORD_END are dropped: east of Greenwich, late 31 December
+  UTC is already 1 January.
 - NRT static mask: H3 res-8 cells where SP detections (any type) occur in >= 50% of the months of
   the SP record and in >= 5 distinct years are treated as persistent static sources, and NRT
   detections in them are dropped.
@@ -31,6 +33,7 @@ import argparse
 import json
 import logging
 import resource
+from datetime import date
 from pathlib import Path
 
 import duckdb
@@ -322,12 +325,14 @@ def clean(
     con: duckdb.DuckDBPyConnection,
     raw_view: str = "raw_in",
     coverage: pd.DataFrame | None = None,
+    record_end: date | None = None,
 ) -> duckdb.DuckDBPyRelation:
     """Apply all cleaning rules. Requires table `regions` (see load_regions).
 
     raw_view needs the FIRMS columns plus `product` (SP/NRT) and `sensor_dir` (the A1 sensor
     directory: MODIS, VIIRS_SNPP, ...). coverage optionally widens the SP windows
     (region, sensor, first_date, last_date), e.g. from manifest_coverage().
+    record_end drops rows with a later local_date.
     """
     _standardize(con, raw_view)
 
@@ -395,6 +400,7 @@ def clean(
         """
     )
 
+    in_record = f"g.local_date <= DATE '{record_end}'" if record_end else "TRUE"
     return con.sql(
         f"""
         SELECT DISTINCT
@@ -415,6 +421,7 @@ def clean(
         LEFT JOIN sp_coverage c ON g.region = c.region AND g.sensor = c.sensor
         LEFT JOIN static_cells sc ON g.region = sc.region AND g.h3_r8 = sc.h3_r8
         WHERE (g.fire_type IS NULL OR g.fire_type = 0)
+          AND {in_record}
           AND NOT coalesce(g.product = 'NRT'
                            AND g.acq_date BETWEEN c.first_date AND c.last_date, false)
           AND NOT (g.product = 'NRT' AND sc.h3_r8 IS NOT NULL)
@@ -466,7 +473,8 @@ def main() -> None:
     load_regions(con, args.regions)
     n_files = read_raw(con, args.raw_dir)
     log.info("reading %d raw files from %s", n_files, args.raw_dir)
-    rel = clean(con, "raw_in", manifest_coverage(args.raw_dir / "manifest.json"))
+    coverage = manifest_coverage(args.raw_dir / "manifest.json")
+    rel = clean(con, "raw_in", coverage, common.RECORD_END)
     rel.to_table("final")
     final = con.table("final")
     n_static = con.execute("SELECT count(*) FROM static_cells").fetchall()[0][0]

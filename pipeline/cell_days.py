@@ -24,9 +24,9 @@ rolled up per month (coverage_by_month), in coverage_month.parquet: region, mont
 modis_valid_days, viirs_valid_days for every region-month from 2000-11, fire or not.
 
 Operating rule (derive_coverage). A sensor's record in a region is first_date..last_date from
-RAW_DIR/manifest.json (padded one day each side for the UTC to local-solar-date shift; the
-MODIS manifest entry covers Terra and Aqua) or, without a manifest, the span between its first
-and last detection in the region. Inside the record:
+RAW_DIR/manifest.json (padded one day each side for the UTC to local-solar-date shift, but never
+past common.RECORD_END; the MODIS manifest entry covers Terra and Aqua) or, without a manifest,
+the span between its first and last detection in the region. Inside the record:
   rule="relative" (default): operating unless the sensor has no detection within +-gap_days
       while some other sensor detected fire in the region that day. Absence of detections is
       only taken as an outage when another satellite shows there was fire to see, so fire-free
@@ -140,7 +140,9 @@ def records_from_manifest(manifest: dict) -> pd.DataFrame:
     """Per (region, sensor) data record from a download manifest.
 
     Merges products (SP + NRT) by taking the outer date range. Dates are padded one day each
-    side because local solar dates can fall a day off the UTC acquisition date.
+    side because local solar dates can fall a day off the UTC acquisition date, then cut at
+    common.RECORD_END: days without detections count as valid, so one padded day past the end
+    would add a month to the record.
     """
     c2r = _country_to_region()
     rows = []
@@ -169,7 +171,7 @@ def records_from_manifest(manifest: dict) -> pd.DataFrame:
         first_date=("first_date", "min"), last_date=("last_date", "max")
     )
     df["first_date"] = df["first_date"].dt.date
-    df["last_date"] = df["last_date"].dt.date
+    df["last_date"] = df["last_date"].dt.date.clip(upper=common.RECORD_END)
     return df
 
 
@@ -573,11 +575,13 @@ def main() -> None:
             "union_by_name = true)"
         )
         cols = {r[0] for r in con.execute(f"DESCRIBE SELECT * FROM {src}").fetchall()}
+        # An older hotspots file can hold rows that clean.py now leaves out, and the manifest above
+        # has no record for them.
+        keep = f"CAST(local_date AS DATE) <= DATE '{common.RECORD_END}'"
         if "product" in cols:
-            # An older hotspots file can hold rows that clean.py now leaves out, and the manifest
-            # above has no record for them.
             products = ", ".join(f"'{p}'" for p in common.PUBLISHED_PRODUCTS)
-            src = f"(SELECT * FROM {src} WHERE upper(product) IN ({products}))"
+            keep += f" AND upper(product) IN ({products})"
+        src = f"(SELECT * FROM {src} WHERE {keep})"
         if {"h3_r8", "h3_r6", "daynight"} <= cols:
             con.execute(f"CREATE TEMP VIEW hot_src AS SELECT * FROM {src}")
         else:
