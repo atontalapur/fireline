@@ -5,7 +5,7 @@ Deploy and data helpers (#4, #23). `fetch-data.sh` and `deploy.sh` run from any 
 | script | what |
 |---|---|
 | `fetch-data.sh` | Downloads the production dataset (`gs://fireline-space-apps-data/public/v1/`, minus figures) into `data/v1/`. Needs curl and python3; the bucket is public, so no login. Re-running skips files whose size and MD5 match the bucket, and the script fails if any file listed in `index.json` is missing or has the wrong sha256. |
-| `deploy.sh` | Builds the image with Cloud Build (`cloudbuild.yaml`, which passes the Maps browser key as a build arg) and deploys it to Cloud Run as a public service. Refuses to run from a dirty working tree (the image is tagged with the commit) or when `data/v1/` is incomplete, has a file that does not match its sha256 in `index.json`, or has a different `index.json` from the bucket. |
+| `deploy.sh` | Builds the image with Cloud Build (`cloudbuild.yaml`, which passes the Maps browser key as a build arg) and deploys it to Cloud Run as a public service. Refuses to run from a dirty working tree (the image is tagged with the commit) or when `data/v1/` is incomplete, has a file that does not match its sha256 in `index.json`, or has a different `index.json` from the bucket. After deploying it requests `/`, `/method`, `/api/weather` and `/api/series`, and exits 1 if any of them does not return 200. It does not roll back. |
 
 ```bash
 scripts/fetch-data.sh

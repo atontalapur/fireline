@@ -255,3 +255,27 @@ def test_dotenv_fills_unset_and_blank_shell_values(box: Sandbox) -> None:
     env_vars = (box.stub / "env-vars").read_text()
     assert 'GOOGLE_CLOUD_PROJECT: "dotenv-project"' in env_vars
     assert 'GOOGLE_MAPS_SERVER_KEY: "dotenv key"' in env_vars
+
+
+SMOKE_PATHS = ["/", "/method", "/api/weather?region=pantanal&month=2020-09", "/api/series"]
+
+
+def test_smoke_check_covers_every_route(box: Sandbox) -> None:
+    result = box.run("deploy.sh")
+    assert result.returncode == 0, result.stderr
+    for path in SMOKE_PATHS:
+        assert f"200 {path}\n" in result.stdout
+
+
+# The stub prints 000 and exits 7 for code 0, as curl does when the connection fails.
+@pytest.mark.parametrize(
+    ("path", "code"), [*((path, 500) for path in SMOKE_PATHS), ("/", 0), ("/method", 302)]
+)
+def test_smoke_check_fails_on_any_non_200(box: Sandbox, path: str, code: int) -> None:
+    box.codes({path: code})
+    result = box.run("deploy.sh")
+    assert result.returncode == 1
+    assert f"{code:03d} {path}\n" in result.stdout
+    assert "Smoke check failed" in result.stderr
+    # One bad route does not hide the others.
+    assert result.stdout.count("200 /") == len(SMOKE_PATHS) - 1

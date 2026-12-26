@@ -98,6 +98,23 @@ gcloud run deploy "$SERVICE" \
 
 URL="$(gcloud run services describe "$SERVICE" --project "$GOOGLE_CLOUD_PROJECT" --region "$REGION" --format 'value(status.url)')"
 echo "Deployed: $URL"
-for path in / /method "/api/weather?region=pantanal&month=2020-09"; do
-  printf '%s %s\n' "$(curl -s -o /dev/null -w '%{http_code}' "$URL$path")" "$path"
-done
+
+# Request every route even after a failure, so the output shows which ones are broken.
+failed=0
+check() {
+  local path="$1" code
+  shift
+  # curl prints 000 when it cannot connect or times out.
+  code="$(curl -sS --max-time 60 -o /dev/null -w '%{http_code}' "$@" "$URL$path")" || true
+  echo "$code $path"
+  [ "$code" = 200 ] || failed=1
+}
+check /
+check /method
+check "/api/weather?region=pantanal&month=2020-09"
+check /api/series -X POST -H 'content-type: application/json' \
+  -d '{"region":"pantanal","start":"2020-01","end":"2020-12"}'
+if [ "$failed" -ne 0 ]; then
+  echo "Smoke check failed: the image was deployed to $URL, but not every route returned 200." >&2
+  exit 1
+fi
