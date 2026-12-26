@@ -26,3 +26,18 @@ if bad:
     sys.exit(f"{out} does not match its index.json: {', '.join(bad)}")
 PY
 }
+
+# Export the variables in an env file. Non-empty values already in the environment win.
+load_env() {
+  local name keep=""
+  while IFS= read -r name; do
+    if [ -n "${!name:-}" ]; then
+      keep+="export $name=$(printf '%q' "${!name}")"$'\n'
+    fi
+  done < <(sed -nE 's/^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=.*/\2/p' "$1")
+  set -a
+  # shellcheck disable=SC1090
+  . "$1"
+  set +a
+  eval "$keep"
+}

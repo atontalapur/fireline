@@ -12,7 +12,7 @@ scripts/fetch-data.sh
 scripts/deploy.sh   # reads .env; needs gcloud signed in to GOOGLE_CLOUD_PROJECT
 ```
 
-`deploy.sh` replaces the service's env vars with these, taken from `.env` or the shell, and warns about each one that is unset (an unset var is removed from the service): `GOOGLE_CLOUD_PROJECT`, `GEMINI_MODEL` (default `gemini-3.5-flash`), `GEMINI_LOCATION` (default `global`), `GOOGLE_MAPS_SERVER_KEY`, `DATA_BUCKET` (default `fireline-space-apps-data`), `PUBLIC_BASE_URL`. Optional overrides: `REGION` (default `us-central1`), `SERVICE` (default `fireline`).
+`deploy.sh` replaces the service's env vars with these, taken from the shell or `.env` (a non-empty shell value wins), and warns about each one that is unset (an unset var is removed from the service): `GOOGLE_CLOUD_PROJECT`, `GEMINI_MODEL` (default `gemini-3.5-flash`), `GEMINI_LOCATION` (default `global`), `GOOGLE_MAPS_SERVER_KEY`, `DATA_BUCKET` (default `fireline-space-apps-data`), `PUBLIC_BASE_URL`. Optional overrides: `REGION` (default `us-central1`), `SERVICE` (default `fireline`).
 
 The Cloud Run service account needs the Vertex AI User role for the chat to work.
 

@@ -7,7 +7,8 @@
 #
 # Usage:
 #   scripts/fetch-data.sh        # bake the production dataset into the image
-#   scripts/deploy.sh            # reads .env from the repo root if present
+#   scripts/deploy.sh            # reads .env from the repo root if present;
+#                                # non-empty shell variables win over .env
 #
 # Required: GOOGLE_CLOUD_PROJECT. Optional: REGION (us-central1), SERVICE (fireline),
 # NEXT_PUBLIC_GOOGLE_MAPS_API_KEY, GOOGLE_MAPS_SERVER_KEY, GEMINI_MODEL, GEMINI_LOCATION,
@@ -20,10 +21,7 @@ cd "$ROOT"
 . scripts/lib.sh
 
 if [ -f .env ]; then
-  set -a
-  # shellcheck disable=SC1091
-  . ./.env
-  set +a
+  load_env ./.env
 fi
 
 : "${GOOGLE_CLOUD_PROJECT:?Set GOOGLE_CLOUD_PROJECT (see infra/README.md)}"

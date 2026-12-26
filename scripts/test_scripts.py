@@ -224,3 +224,34 @@ def test_deploy_compares_with_the_bucket_from_dotenv(box: Sandbox) -> None:
     result = box.run("deploy.sh")
     box.assert_stopped_before_build(result)
     assert "DATA_BUCKET=other-bucket scripts/fetch-data.sh" in result.stderr
+
+
+def test_non_empty_shell_values_win_over_dotenv(box: Sandbox) -> None:
+    tricky = 'it\'s $HOME "quoted" `x` \\ end'
+    box.env["PUBLIC_BASE_URL"] = tricky
+    box.env["GOOGLE_MAPS_SERVER_KEY"] = "shell-server-key"
+    (box.repo / ".env").write_text(
+        "GOOGLE_CLOUD_PROJECT=dotenv-project\n"
+        "GOOGLE_MAPS_SERVER_KEY=\n"
+        "export PUBLIC_BASE_URL=https://dotenv.test\n"
+    )
+    result = box.run("deploy.sh")
+    assert result.returncode == 0, result.stderr
+    env_vars = (box.stub / "env-vars").read_text()
+    assert 'GOOGLE_CLOUD_PROJECT: "shell-project"' in env_vars
+    assert 'GOOGLE_MAPS_SERVER_KEY: "shell-server-key"' in env_vars
+    assert f"PUBLIC_BASE_URL: {json.dumps(tricky)}" in env_vars
+    assert "dotenv-project" not in box.calls()
+
+
+def test_dotenv_fills_unset_and_blank_shell_values(box: Sandbox) -> None:
+    del box.env["GOOGLE_CLOUD_PROJECT"]
+    box.env["GOOGLE_MAPS_SERVER_KEY"] = ""
+    (box.repo / ".env").write_text(
+        "# comment\nGOOGLE_CLOUD_PROJECT=dotenv-project\nGOOGLE_MAPS_SERVER_KEY='dotenv key'\n"
+    )
+    result = box.run("deploy.sh")
+    assert result.returncode == 0, result.stderr
+    env_vars = (box.stub / "env-vars").read_text()
+    assert 'GOOGLE_CLOUD_PROJECT: "dotenv-project"' in env_vars
+    assert 'GOOGLE_MAPS_SERVER_KEY: "dotenv key"' in env_vars
