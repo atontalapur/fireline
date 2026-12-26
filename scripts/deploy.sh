@@ -16,6 +16,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+# shellcheck source=scripts/lib.sh
+. scripts/lib.sh
 
 if [ -f .env ]; then
   set -a
@@ -37,19 +39,26 @@ if [ -n "$(git status --porcelain)" ]; then
 fi
 IMAGE="$REGION-docker.pkg.dev/$GOOGLE_CLOUD_PROJECT/$REPO/$SERVICE:$(git rev-parse --short HEAD)"
 
-# Without the full dataset in data/v1/ the image would ship the mock data or a partial set.
+# The image must ship the full dataset that is in the bucket, not mock, mixed or outdated files.
+FETCH="DATA_BUCKET=$DATA_BUCKET scripts/fetch-data.sh"
 if [ ! -f data/v1/index.json ]; then
-  echo "data/v1/ is empty. Run scripts/fetch-data.sh first." >&2
+  echo "data/v1/index.json is missing. Run: $FETCH" >&2
   exit 1
 fi
-python3 - data/v1 <<'PY'
-import json, os, sys
-out = sys.argv[1]
-names = [f["path"] for f in json.load(open(os.path.join(out, "index.json")))["files"] if not f["path"].startswith("figures/")]
-missing = [n for n in names if not os.path.isfile(os.path.join(out, n))]
-if missing:
-    sys.exit(f"Missing in {out}: {', '.join(missing)}. Run scripts/fetch-data.sh.")
-PY
+if ! verify_dataset data/v1; then
+  echo "Run: $FETCH" >&2
+  exit 1
+fi
+# Object metadata is not cached, unlike the public index.json URL.
+if ! remote_md5="$(curl -fsS "https://storage.googleapis.com/storage/v1/b/$DATA_BUCKET/o/public%2Fv1%2Findex.json?fields=md5Hash" \
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["md5Hash"])' 2>/dev/null)"; then
+  echo "Could not read gs://$DATA_BUCKET/public/v1/index.json to compare it with data/v1/." >&2
+  exit 1
+fi
+if [ "$(md5_b64 data/v1/index.json)" != "$remote_md5" ]; then
+  echo "data/v1/index.json differs from gs://$DATA_BUCKET/public/v1/index.json. Run: $FETCH" >&2
+  exit 1
+fi
 
 if ! gcloud artifacts repositories describe "$REPO" --location "$REGION" --project "$GOOGLE_CLOUD_PROJECT" >/dev/null 2>&1; then
   gcloud artifacts repositories create "$REPO" --repository-format docker \

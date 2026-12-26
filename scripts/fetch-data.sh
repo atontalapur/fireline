@@ -11,6 +11,8 @@ BUCKET="${DATA_BUCKET:-fireline-space-apps-data}"
 PREFIX="public/v1/"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/data/v1"
+# shellcheck source=scripts/lib.sh
+. "$ROOT/scripts/lib.sh"
 LIST_URL="https://storage.googleapis.com/storage/v1/b/$BUCKET/o?prefix=$PREFIX&fields=items(name,size,md5Hash)"
 
 listing="$(curl -fsS "$LIST_URL")"
@@ -33,8 +35,6 @@ if [ "${#objects[@]}" -eq 0 ]; then
 fi
 
 mkdir -p "$OUT"
-# Base64 MD5, the format the GCS JSON API reports in md5Hash.
-md5_b64() { python3 -c 'import base64, hashlib, sys; print(base64.b64encode(hashlib.md5(open(sys.argv[1], "rb").read()).digest()).decode())' "$1"; }
 
 for entry in "${objects[@]}"; do
   IFS=$'\t' read -r name size md5 <<<"$entry"
@@ -54,13 +54,6 @@ for entry in "${objects[@]}"; do
   echo "downloaded  ${name#"$PREFIX"} ($size bytes)"
 done
 
-# Every non-figure file named in index.json must be present (deploy.sh runs the same check).
-python3 - "$OUT" <<'PY'
-import json, os, sys
-out = sys.argv[1]
-names = [f["path"] for f in json.load(open(os.path.join(out, "index.json")))["files"] if not f["path"].startswith("figures/")]
-missing = [n for n in names if not os.path.isfile(os.path.join(out, n))]
-if missing:
-    sys.exit(f"Missing in {out}: {', '.join(missing)}")
-PY
+# deploy.sh runs the same check.
+verify_dataset "$OUT"
 echo "Dataset ready in $OUT"
