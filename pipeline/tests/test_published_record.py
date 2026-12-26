@@ -163,3 +163,18 @@ def test_nrt_rows_in_an_old_hotspots_file_are_ignored(tmp_path, monkeypatch):
     assert set(got[2]["product"]) == {"SP", "NRT"}  # the old file really holds NRT rows
     pd.testing.assert_frame_equal(got[0], expected[0])
     pd.testing.assert_frame_equal(got[1], expected[1])
+
+
+@pytest.mark.parametrize("manifest", [True, False], ids=["manifest", "no_manifest"])
+def test_january_rows_in_an_old_hotspots_file_are_ignored(tmp_path, monkeypatch, manifest):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    if not manifest:
+        monkeypatch.setattr(common, "published_manifest", lambda path: None)
+    expected = run_pipeline(tmp_path / "a", monkeypatch, cached=False, listed=False)
+    got = run_pipeline(
+        tmp_path / "b", monkeypatch, cached=False, listed=False, old_rows=[("SP", "2026-01-01")]
+    )
+    assert got[2]["local_date"].max() == pd.Timestamp("2026-01-01")  # the old file really has it
+    pd.testing.assert_frame_equal(got[0], expected[0])
+    pd.testing.assert_frame_equal(got[1], expected[1])

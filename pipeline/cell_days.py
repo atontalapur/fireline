@@ -575,11 +575,13 @@ def main() -> None:
             "union_by_name = true)"
         )
         cols = {r[0] for r in con.execute(f"DESCRIBE SELECT * FROM {src}").fetchall()}
+        # An older hotspots file can hold rows that clean.py now leaves out, and the manifest above
+        # has no record for them.
+        keep = f"CAST(local_date AS DATE) <= DATE '{common.RECORD_END}'"
         if "product" in cols:
-            # An older hotspots file can hold rows that clean.py now leaves out, and the manifest
-            # above has no record for them.
             products = ", ".join(f"'{p}'" for p in common.PUBLISHED_PRODUCTS)
-            src = f"(SELECT * FROM {src} WHERE upper(product) IN ({products}))"
+            keep += f" AND upper(product) IN ({products})"
+        src = f"(SELECT * FROM {src} WHERE {keep})"
         if {"h3_r8", "h3_r6", "daynight"} <= cols:
             con.execute(f"CREATE TEMP VIEW hot_src AS SELECT * FROM {src}")
         else:
