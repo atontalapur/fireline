@@ -3,13 +3,13 @@ import { describe, expect, it } from "vitest";
 import type { AreaSelection } from "@/lib/contracts";
 import { REGION_PRESETS } from "@/lib/geo";
 import { BulkFiles } from "./bulk-files";
-import { ExportButtons, frameError } from "./export-buttons";
+import { DownloadFrame, ExportButtons, frameError } from "./export-buttons";
 
 const selection = (start: string, end: string): AreaSelection => ({
   label: "Pantanal", region: "pantanal", cells: [], start, end, baseline: [2003, 2022], warnings: [],
 });
 const render = (start: string, end: string) =>
-  renderToStaticMarkup(<ExportButtons selection={selection(start, end)} bulkFiles="BULK" />);
+  renderToStaticMarkup(<ExportButtons selection={selection(start, end)} bulkFiles="BULK" frame="f" onSubmit={() => {}} />);
 const buttons = (html: string) => html.match(/<button[^>]*>/g) ?? [];
 
 describe("ExportButtons", () => {
@@ -30,11 +30,18 @@ describe("ExportButtons", () => {
     expect(html).toContain("Your period is 13 months");
   });
 
-  it("posts into the hidden frame", () => {
-    const html = render("2024-01", "2024-12");
-    const frame = html.match(/<iframe[^>]* name="([^"]+)"/)?.[1] ?? html.match(/<iframe name="([^"]+)"/)?.[1];
-    expect(frame).toBeTruthy();
-    expect(html.split(`target="${frame}"`)).toHaveLength(3);
+  it("posts both forms into the given frame", () => {
+    expect(render("2024-01", "2024-12").split('target="f"')).toHaveLength(3);
+  });
+});
+
+describe("DownloadFrame", () => {
+  const frame = (error: string | null) => renderToStaticMarkup(<DownloadFrame name="f" error={error} onError={() => {}} />);
+
+  it("renders the hidden frame, with an alert only on an error", () => {
+    expect(frame(null)).toMatch(/<iframe[^>]* name="f"|<iframe name="f"/);
+    expect(frame(null)).not.toContain('role="alert"');
+    expect(frame("Too many requests.")).toMatch(/role="alert"[^>]*>Too many requests\.</);
   });
 });
 

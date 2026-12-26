@@ -3,7 +3,9 @@
 // `request` field, so the browser streams the file to disk using the server's filename.
 // The forms target a hidden iframe: a download leaves it alone, while an error (429, 400) loads
 // there as plain text and is shown under the buttons, so the user stays on the dashboard (#52).
-import { type ReactNode, useId, useState } from "react";
+// The dashboard keeps the iframe mounted while the buttons come and go with the selection, because
+// removing it cancels a download that is still waiting for its response.
+import { type ReactNode, useId } from "react";
 import { Download } from "lucide-react";
 import type { AreaSelection } from "@/lib/contracts";
 import { MAX_HOTSPOT_MONTHS, monthsInRange } from "@/lib/csv/range";
@@ -25,9 +27,46 @@ export function frameError(doc: FrameDocument | null): string | null {
   return text || "The download failed. Try again in a minute.";
 }
 
-export function ExportButtons({ selection, bulkFiles }: { selection: AreaSelection; bulkFiles: ReactNode }) {
+/** The iframe the download forms target, and the last error it loaded. Keep it mounted. */
+export function DownloadFrame({
+  name,
+  error,
+  onError,
+}: {
+  name: string;
+  error: string | null;
+  onError: (error: string | null) => void;
+}) {
+  return (
+    <>
+      {error && (
+        <p role="alert" className="-mt-4 text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      <iframe
+        name={name}
+        title="Download"
+        hidden
+        onLoad={(e) => onError(frameError(e.currentTarget.contentDocument))}
+      />
+    </>
+  );
+}
+
+/** `frame` is the name of the DownloadFrame; `onSubmit` runs as a download starts. */
+export function ExportButtons({
+  selection,
+  bulkFiles,
+  frame,
+  onSubmit,
+}: {
+  selection: AreaSelection;
+  bulkFiles: ReactNode;
+  frame: string;
+  onSubmit: () => void;
+}) {
   const id = useId();
-  const [error, setError] = useState<string | null>(null);
   const request = JSON.stringify(seriesBody(selection));
   const months = monthsInRange(selection);
 
@@ -35,7 +74,7 @@ export function ExportButtons({ selection, bulkFiles }: { selection: AreaSelecti
     <section aria-label="Downloads" className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-2">
         {EXPORTS.map((e) => (
-          <form key={e.action} method="post" action={e.action} target={`${id}-frame`} onSubmit={() => setError(null)}>
+          <form key={e.action} method="post" action={e.action} target={frame} onSubmit={onSubmit}>
             <input type="hidden" name="request" value={request} />
             <Button
               type="submit"
@@ -54,17 +93,6 @@ export function ExportButtons({ selection, bulkFiles }: { selection: AreaSelecti
         Hotspot CSVs cover up to {MAX_HOTSPOT_MONTHS} months per download.
         {months > MAX_HOTSPOT_MONTHS && ` Your period is ${months} months, so shorten it to download.`} {bulkFiles}
       </p>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      <iframe
-        name={`${id}-frame`}
-        title="Download"
-        hidden
-        onLoad={(e) => setError(frameError(e.currentTarget.contentDocument))}
-      />
     </section>
   );
 }

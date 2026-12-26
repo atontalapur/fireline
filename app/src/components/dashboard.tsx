@@ -1,12 +1,12 @@
 "use client";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import type { AreaSelection } from "@/lib/contracts";
 import { useSeries } from "@/lib/use-series";
 import { AreaPicker } from "@/components/area-picker/area-picker";
 import { BurningCalendar } from "@/components/calendar/burning-calendar";
 import { SummaryCards } from "@/components/summary/summary-cards";
 import { TrendCharts } from "@/components/charts/trend-charts";
-import { ExportButtons } from "@/components/export/export-buttons";
+import { DownloadFrame, ExportButtons } from "@/components/export/export-buttons";
 import { AnalystChat } from "@/components/chat/analyst-chat";
 import { HexLayer } from "@/components/map/hex-layer";
 import { WeatherPanel } from "@/components/weather/weather-panel";
@@ -17,6 +17,8 @@ export function Dashboard({ bulkFiles }: { bulkFiles: ReactNode }) {
   const [map, setMap] = useState<google.maps.Map | null>(null);
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
   const [highlightMonths, setHighlightMonths] = useState<string[]>([]);
+  const downloadFrame = useId();
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const series = useSeries(selection);
 
   return (
@@ -51,18 +53,25 @@ export function Dashboard({ bulkFiles }: { bulkFiles: ReactNode }) {
             />
             <WeatherPanel selection={selection} month={selectedMonth} />
             <TrendCharts series={series.data} />
-            <ExportButtons selection={selection} bulkFiles={bulkFiles} />
-            {series.data.meta.warnings.length > 0 && (
-              <details className="text-sm">
-                <summary>Data notes ({series.data.meta.warnings.length})</summary>
-                <ul className="mt-2 list-disc pl-5">
-                  {series.data.meta.warnings.map((w) => (
-                    <li key={w}>{w}</li>
-                  ))}
-                </ul>
-              </details>
-            )}
+            <ExportButtons
+              selection={selection}
+              bulkFiles={bulkFiles}
+              frame={downloadFrame}
+              onSubmit={() => setDownloadError(null)}
+            />
           </>
+        )}
+        {/* Always mounted, so changing the selection doesn't cancel a pending download. */}
+        <DownloadFrame name={downloadFrame} error={downloadError} onError={setDownloadError} />
+        {series.status === "ready" && selection && series.data.meta.warnings.length > 0 && (
+          <details className="text-sm">
+            <summary>Data notes ({series.data.meta.warnings.length})</summary>
+            <ul className="mt-2 list-disc pl-5">
+              {series.data.meta.warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          </details>
         )}
       </div>
       <aside aria-label="AI analyst">
