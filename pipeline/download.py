@@ -26,6 +26,7 @@ import io
 import json
 import logging
 import os
+import re
 import time
 from collections import deque
 from collections.abc import Callable, Iterable
@@ -93,6 +94,14 @@ STATS_NAME = ".file_stats.json"
 
 # --------------------------------------------------------------------------- HTTP
 
+_KEY_IN_URL = re.compile(r"(/api/(?:area|data_availability)/csv/)[^/\s]+")
+
+
+def redact(value: object, key: str = "") -> str:
+    """str(value) without the FIRMS key in API URLs, and without `key` anywhere in the text."""
+    text = _KEY_IN_URL.sub(r"\1[redacted]", str(value))
+    return text.replace(key, "[redacted]") if key else text
+
 
 class Fetcher:
     """requests wrapper with polite spacing, retries on 5xx/timeouts and resumable downloads."""
@@ -127,11 +136,24 @@ class Fetcher:
             raise err
         delay = self.backoff * 2**attempt
         log.warning(
-            "retry %d/%d in %.0fs for %s: %s", attempt + 1, self.max_retries, delay, url, err
+            "retry %d/%d in %.0fs for %s: %s",
+            attempt + 1,
+            self.max_retries,
+            delay,
+            redact(url),
+            redact(err),
         )
         self.sleep(delay)
 
     def get(self, url: str, headers: dict | None = None, stream: bool = False) -> requests.Response:
+        try:
+            return self._get(url, headers, stream)
+        except requests.RequestException as exc:
+            clean = type(exc)(redact(exc))
+        # Raised outside the except block, so the original error is not chained to it.
+        raise clean
+
+    def _get(self, url: str, headers: dict | None, stream: bool) -> requests.Response:
         for attempt in range(self.max_retries + 1):
             self._wait_turn()
             self.requests_made += 1
@@ -512,7 +534,7 @@ def fetch_availability(fetcher: Fetcher, map_key: str) -> dict[str, tuple[date, 
         }
     except (requests.RequestException, ValueError, KeyError, AttributeError) as exc:
         # Availability only narrows the request window; fall back to NRT_EARLIEST.
-        log.warning("could not read FIRMS data availability: %s", exc)
+        log.warning("could not read FIRMS data availability: %s", redact(exc, map_key))
         return {}
 
 
@@ -534,7 +556,8 @@ def download_nrt(
         budget.spend(c.days)
         text = fetcher.get(c.url(map_key)).text
         if not text.startswith("latitude"):
-            raise RuntimeError(f"FIRMS area API error for {c.source} {c.region}: {text[:200]!r}")
+            detail = redact(text, map_key)[:200]
+            raise RuntimeError(f"FIRMS area API error for {c.source} {c.region}: {detail!r}")
         _write_atomic(path, text)
         n += 1
     return n

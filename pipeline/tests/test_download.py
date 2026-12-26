@@ -1,4 +1,5 @@
 import json
+import traceback
 from datetime import date, timedelta
 
 import pytest
@@ -16,6 +17,7 @@ VIIRS_HEADER = (
     "confidence,version,bright_ti5,frp,daynight,type\n"
 )
 TODAY = date(2026, 11, 15)
+FAKE_KEY = "FAKE-MAP-KEY"
 
 
 def modis_csv(*dates: str) -> bytes:
@@ -384,9 +386,63 @@ def test_full_run_manifest_and_nrt(tmp_path):
 
 def test_nrt_error_text_raises(tmp_path):
     c = dl.NRTChunk("MODIS", "punjab", "India", date(2026, 1, 1), date(2026, 1, 5))
-    session = FakeSession({c.url("KEY"): b"Invalid MAP_KEY."})
+    session = FakeSession({c.url(FAKE_KEY): b"Invalid MAP_KEY."})
     with pytest.raises(RuntimeError, match="Invalid MAP_KEY"):
-        dl.download_nrt([c], fetcher(session), tmp_path, "KEY", TODAY)
+        dl.download_nrt([c], fetcher(session), tmp_path, FAKE_KEY, TODAY)
+
+
+class FailingAdapter(requests.adapters.BaseAdapter):
+    """Fails like the real HTTP adapter: every message holds the request URL."""
+
+    def __init__(self, failure):
+        super().__init__()
+        self.failure = failure
+
+    def send(self, request, **kwargs):
+        if self.failure == "connection":
+            try:
+                raise OSError(f"Max retries exceeded with url: {request.path_url}")
+            except OSError as exc:
+                raise requests.ConnectionError(exc, request=request) from exc
+        resp = requests.Response()
+        resp.status_code, resp.url, resp.request = self.failure, request.url, request
+        resp._content = b""
+        return resp
+
+    def close(self):
+        pass
+
+
+def failing_fetcher(failure) -> dl.Fetcher:
+    session = requests.Session()
+    session.mount("https://", FailingAdapter(failure))
+    return fetcher(session)
+
+
+@pytest.mark.parametrize("failure", ["connection", 403, 503])
+def test_map_key_is_not_in_logs_or_errors(tmp_path, caplog, failure):
+    chunk = dl.NRTChunk("MODIS", "punjab", "India", date(2026, 1, 1), date(2026, 1, 5))
+    kind = requests.ConnectionError if failure == "connection" else requests.HTTPError
+    with pytest.raises(kind) as info:
+        dl.download_nrt([chunk], failing_fetcher(failure), tmp_path, FAKE_KEY, TODAY)
+    assert dl.fetch_availability(failing_fetcher(failure), FAKE_KEY) == {}
+
+    assert info.value.__cause__ is None and info.value.__context__ is None
+    assert FAKE_KEY not in "".join(traceback.format_exception(info.value))
+    assert "could not read FIRMS data availability" in caplog.text
+    assert FAKE_KEY not in caplog.text
+    if failure != 403:
+        assert "/api/area/csv/[redacted]/MODIS_NRT/" in caplog.text  # the rest of the URL stays
+
+
+def test_map_key_is_not_in_api_error_text(tmp_path):
+    chunk = dl.NRTChunk("MODIS", "punjab", "India", date(2026, 1, 1), date(2026, 1, 5))
+    # The key straddles the 200-character cut, so it has to be removed before the cut.
+    body = ("x" * 195 + FAKE_KEY).encode()
+    session = FakeSession({chunk.url(FAKE_KEY): body})
+    with pytest.raises(RuntimeError) as info:
+        dl.download_nrt([chunk], fetcher(session), tmp_path, FAKE_KEY, TODAY)
+    assert FAKE_KEY[:5] not in str(info.value)
 
 
 def test_prune_stale_nrt(tmp_path):
