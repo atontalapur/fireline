@@ -572,31 +572,53 @@ def migrate_flat_nrt_chunks(raw_dir: Path) -> int:
     return moved
 
 
-def merge_nrt_chunks(raw_dir: Path) -> int:
+def _read_nrt_chunk(path: Path) -> pd.DataFrame:
+    df = pd.read_csv(path, dtype=str, keep_default_na=False)
+    if "acq_date" not in df.columns:
+        raise ValueError("no acq_date column")
+    return df
+
+
+def merge_nrt_chunks(raw_dir: Path) -> tuple[int, set[str]]:
     """Write one CSV per sensor, region and chunk start year from the cached NRT chunks.
 
     clean.py reads every CSV under firms/*/*/* in a single DuckDB scan that keeps a file handle
     per file open, so hundreds of 5-day chunks exceed the macOS default limit of 256. Built from
-    whatever is on disk, so it also runs when the NRT download is skipped. Merged files with no
-    chunks left are deleted. Returns the number of merged files written.
+    whatever is on disk, so it also runs when the NRT download is skipped. A chunk that cannot be
+    read is logged and left out. Merged files with no readable chunks are deleted. Returns the
+    number of merged files written and the relpaths of the unreadable chunks.
     """
     base = raw_dir / "firms" / "NRT"
-    groups: dict[Path, list[Path]] = {}
+    groups: dict[Path, list[pd.DataFrame]] = {}
+    unreadable: set[str] = set()
     for path in sorted(base.glob(f"*/*/{NRT_CHUNK_DIR}/*.csv")):
         m = _NRT_CHUNK_NAME.match(path.name)
         if m:
             name = f"{m['source']}_{m['region']}_{m['start'][:4]}.csv"
-            groups.setdefault(path.parent.parent / name, []).append(path)
+            target = path.parent.parent / name
+            try:
+                frame = _read_nrt_chunk(path)
+            except (OSError, ValueError) as exc:
+                rel = path.relative_to(raw_dir).as_posix()
+                log.warning(
+                    "skipping unreadable NRT chunk %s (%s); %s is incomplete. Delete the chunk to "
+                    "fetch it again",
+                    rel,
+                    exc,
+                    target.relative_to(raw_dir).as_posix(),
+                )
+                unreadable.add(rel)
+                continue
+            groups.setdefault(target, []).append(frame)
     for path in base.glob("*/*/*.csv"):
         if _NRT_MERGED_NAME.match(path.name) and path not in groups:
             log.info("removing stale merged NRT file %s", path.relative_to(raw_dir).as_posix())
             path.unlink()
-    for target, paths in groups.items():
+    for target, frames in groups.items():
         # Columns can differ between chunks (FIRMS adds fields), so align them by name.
-        frames = [pd.read_csv(p, dtype=str, keep_default_na=False) for p in paths]
         merged = pd.concat(frames, ignore_index=True).fillna("")
         _write_atomic(target, merged.to_csv(index=False))
-    return len(groups)
+    return len(groups), unreadable
 
 
 def prune_stale_nrt(chunks: list[NRTChunk], raw_dir: Path, sensors: Iterable[str]) -> int:
@@ -621,11 +643,15 @@ def nrt_entries(
     windows: dict[tuple[str, str], tuple[date, date]],
     raw_dir: Path,
     stats: StatsCache,
+    unreadable: Iterable[str] = (),
 ) -> list[dict]:
+    """One manifest entry per window. Chunks in `unreadable` count as missing."""
     entries = []
     for (sensor, region), (start, end) in sorted(windows.items()):
         mine = [c for c in chunks if (c.sensor, c.region) == (sensor, region)]
-        present = [c for c in mine if (raw_dir / c.relpath).exists()]
+        present = [
+            c for c in mine if c.relpath not in unreadable and (raw_dir / c.relpath).exists()
+        ]
         if not present:
             continue
         merged = sorted({c.merged_relpath for c in present})
@@ -727,9 +753,10 @@ def run(
         prune_stale_nrt(chunks, raw_dir, NRT_SOURCES)
         n_nrt = download_nrt(chunks, fetcher, raw_dir, map_key, today)
         log.info("NRT: downloaded %d chunks", n_nrt)
-    log.info("NRT: wrote %d merged files", merge_nrt_chunks(raw_dir))
+    n_merged, unreadable = merge_nrt_chunks(raw_dir)
+    log.info("NRT: wrote %d merged files", n_merged)
     if chunks:
-        nrt = nrt_entries(chunks, windows, raw_dir, stats)
+        nrt = nrt_entries(chunks, windows, raw_dir, stats, unreadable)
 
     stats.save()
     manifest_path = write_manifest(raw_dir, entries + nrt, missing)

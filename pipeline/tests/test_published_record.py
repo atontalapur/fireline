@@ -77,7 +77,7 @@ def run_pipeline(tmp_path: Path, monkeypatch, *, cached: bool, listed: bool, sp_
                 _write(path, sat, conf, [f"{s:%Y-%m-%d} 0600"], sp=False)
             if listed:
                 entries.append(_entry("NRT", sensor, first, "2026-11-10"))
-        assert dl.merge_nrt_chunks(raw) == 5
+        assert dl.merge_nrt_chunks(raw) == (5, set())
     manifest = raw / "manifest.json"
     manifest.write_text(json.dumps({"entries": entries}))
 
