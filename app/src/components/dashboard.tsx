@@ -51,7 +51,11 @@ export function Dashboard({ bulkFiles }: { bulkFiles: ReactNode }) {
               selectedMonth={selectedMonth}
               onSelectMonth={setSelectedMonth}
             />
-            <WeatherPanel selection={selection} month={selectedMonth} />
+            <WeatherPanel
+              selection={selection}
+              selectedMonth={selectedMonth}
+              latestFireMonth={series.data.summary.current.month}
+            />
             <TrendCharts series={series.data} />
             <ExportButtons
               selection={selection}
