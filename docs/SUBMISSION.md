@@ -30,7 +30,7 @@ Fireline is a web app that turns NASA's MODIS (2000 onward) and VIIRS (2012 onwa
 
 VIIRS detects several times more hotspots than MODIS for the same fires, so the two records can't be joined directly. We count fire cell-days on a common H3 grid, fit a VIIRS-to-MODIS ratio per region and month over 2012-2019 with bootstrap error bands, and splice the series in January 2020. Harmonization cuts the VIIRS/MODIS ratio from 2.2-4.4x to 1.06-1.18x.
 
-This matters now. Terra and Aqua MODIS are ending in 2027 and FIRMS stopped new Suomi NPP data in November 2026. Fireline keeps the 26-year reference record going on NOAA-20 and NOAA-21 VIIRS, in MODIS-equivalent units.
+This matters now. Terra and Aqua MODIS are ending in 2027 and FIRMS stopped new Suomi NPP data in November 2026. Fireline keeps the 26-year reference record going on NOAA-20 VIIRS, in MODIS-equivalent units.
 
 ---
 
@@ -75,7 +75,7 @@ Fireline answers one question for any area: how much has it burned each month si
 
 **How it works**
 
-1. Data: FIRMS MODIS Collection 6.1 and VIIRS 375 m (Suomi NPP, NOAA-20, NOAA-21) hotspots, standard (science-quality) files only.
+1. Data: FIRMS MODIS Collection 6.1 and VIIRS 375 m (Suomi NPP, NOAA-20) hotspots, standard (science-quality) files only.
 2. Cleaning: keep vegetation fires (type 0), MODIS confidence 30 or higher, VIIRS nominal or high confidence. Each detection gets a local solar date.
 3. Common unit: a fire cell-day is one H3 resolution-8 cell (about 0.74 km², close to one MODIS pixel) with at least one detection from one satellite on one local day. Several VIIRS points in one cell count once, so the smaller VIIRS pixel no longer inflates the count. MODIS = Terra + Aqua. VIIRS = the mean over the VIIRS satellites flying that day, so a new satellite does not add fire.
 4. Calibration: for each region and calendar month, k = total MODIS cell-days / total VIIRS cell-days over 2012-2019, when both sensors flew. Thin strata are shrunk toward the region-wide k. 90% bands come from resampling whole years 1,000 times.
@@ -132,7 +132,6 @@ NASA FIRMS (Fire Information for Resource Management System) active fire hotspot
 - VIIRS 375 m I-band active fires, Collection 2.
   - Suomi NPP (2012 to December 2025), standard monthly locations VNP14IMGML (from VNP14IMG, https://doi.org/10.5067/VIIRS/VNP14IMG.002)
   - NOAA-20, standard VJ114IMGML (from VJ114IMG, https://doi.org/10.5067/VIIRS/VJ114IMG.002)
-  - NOAA-21, standard VJ214IMGML (from VJ214IMG, https://doi.org/10.5067/VIIRS/VJ214IMG.002)
 
 We use both sensors over their 2012-2019 overlap to calibrate VIIRS to MODIS, then extend the MODIS-equivalent record on VIIRS. Standard files cover the archive. Near-real-time data is not used, so the record ends in December 2025.
 
@@ -140,9 +139,9 @@ We acknowledge the use of data from the NASA LANCE FIRMS (https://earthdata.nasa
 
 Algorithm references: Giglio, Schroeder and Justice (2016), Remote Sensing of Environment 178:31-41; Schroeder et al. (2014), Remote Sensing of Environment 143:85-96, https://doi.org/10.1016/j.rse.2013.12.008.
 
-> The FIRMS standard "ML" files (MCD14ML, VNP14IMGML, VJ114IMGML, VJ214IMGML) have no DOI of their own that resolves (checked Nov 15, 2026), so the parent Level-2 DOIs are cited.
+> The FIRMS standard "ML" files (MCD14ML, VNP14IMGML, VJ114IMGML) have no DOI of their own that resolves (checked Nov 15, 2026), so the parent Level-2 DOIs are cited.
 >
-> The current data run uses standard files through 31 Dec 2025 for Terra, Aqua, Suomi NPP and NOAA-20 only. NOAA-21 is not on the FIRMS country archive (needs an archive request). If it is still missing at submission, drop the NOAA-21 line above.
+> The current data run uses standard files through 31 Dec 2025 for Terra, Aqua, Suomi NPP and NOAA-20 only. NOAA-21 is not on the FIRMS country archive (needs an archive request), so it is not listed above. If it is added to the data, add VJ214IMGML (from VJ214IMG, https://doi.org/10.5067/VIIRS/VJ214IMG.002) here and to the text above.
 >
 > No Planetary Computer MODIS product is used. If one is added (for example `modis-14A1-061`), list it here with its DOI.
 
