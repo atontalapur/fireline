@@ -20,6 +20,8 @@ export function Dashboard({ bulkFiles }: { bulkFiles: ReactNode }) {
   const downloadFrame = useId();
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const series = useSeries(selection);
+  // A new date range can leave out the month picked in the old one.
+  const inRange = series.status === "ready" && series.data.months.some((m) => m.month === selectedMonth);
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
@@ -53,7 +55,7 @@ export function Dashboard({ bulkFiles }: { bulkFiles: ReactNode }) {
             />
             <WeatherPanel
               selection={selection}
-              selectedMonth={selectedMonth}
+              selectedMonth={inRange ? selectedMonth : null}
               latestFireMonth={series.data.summary.current.month}
             />
             <TrendCharts series={series.data} />

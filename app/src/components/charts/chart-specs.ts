@@ -63,16 +63,24 @@ export function seasonSpec(series: SeriesResponse, year: number | null, width: n
   };
 }
 
+const SEAM_MARGIN_LEFT = 52;
+// Room the longest seam label needs, with some to spare.
+const LONG_LABEL_PX = 210;
+
 export function seamSpec(series: SeriesResponse, visible: readonly SeamSeries[], width: number): Plot.PlotOptions {
   const shown = seamRows(series).filter((r) => visible.includes(r.series));
-  const markers = seamMarkers(series);
-  // Each label sits on the side of its line with more room, so it stays inside the plot.
-  const leftOfLine = (date: Date) =>
-    date.getTime() - monthDate(series.months[0].month).getTime() >
-    monthDate(series.months[series.months.length - 1].month).getTime() - date.getTime();
+  // Each label sits on the side of its line with more room, and is shortened when that side
+  // can't hold the long one, so it stays inside the plot.
+  const markers = seamMarkers(series).map((m) => {
+    const start = monthDate(series.months[0].month).getTime();
+    const end = monthDate(series.months[series.months.length - 1].month).getTime();
+    const share = (m.date.getTime() - start) / (end - start);
+    const room = Math.max(share, 1 - share) * (width - SEAM_MARGIN_LEFT);
+    return { ...m, left: share > 0.5, label: room < LONG_LABEL_PX ? m.short : m.label };
+  });
   return {
     height: Math.max(260, Math.min(380, width * 0.5)),
-    marginLeft: 52,
+    marginLeft: SEAM_MARGIN_LEFT,
     marginTop: 36,
     x: { type: "utc", label: null },
     y: { label: "Fire cell-days per month", grid: true, nice: true, zero: true },
@@ -104,8 +112,8 @@ export function seamSpec(series: SeriesResponse, visible: readonly SeamSeries[],
           x: "date",
           text: "label",
           frameAnchor: "top",
-          textAnchor: leftOfLine(m.date) ? "end" : "start",
-          dx: leftOfLine(m.date) ? -4 : 4,
+          textAnchor: m.left ? "end" : "start",
+          dx: m.left ? -4 : 4,
           dy: -26 + 14 * (i % 2),
           fill: "currentColor",
         }),

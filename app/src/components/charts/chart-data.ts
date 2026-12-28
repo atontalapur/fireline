@@ -118,8 +118,8 @@ export type SeamRow = { date: Date; month: string; series: SeamSeries; value: nu
 export type SeamBandRow = { date: Date; lo: number; hi: number };
 
 export const SEAM_MARKERS = [
-  { month: "2012-01", label: "VIIRS starts" },
-  { month: "2020-01", label: "Harmonized switches to scaled VIIRS" },
+  { month: "2012-01", label: "VIIRS starts", short: "VIIRS starts" },
+  { month: "2020-01", label: "Harmonized switches to scaled VIIRS", short: "Scaled VIIRS starts" },
 ] as const;
 
 /** Long-format rows for the seam chart. Nulls are kept so Plot draws gaps. */
@@ -142,7 +142,7 @@ export function seamBand(series: SeriesResponse): SeamBandRow[] {
 }
 
 /** Markers that fall inside the series range. */
-export function seamMarkers(series: SeriesResponse): { date: Date; month: string; label: string }[] {
+export function seamMarkers(series: SeriesResponse): { date: Date; month: string; label: string; short: string }[] {
   const first = series.months[0]?.month;
   const last = series.months[series.months.length - 1]?.month;
   if (!first || !last) return [];
