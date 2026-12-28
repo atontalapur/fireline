@@ -35,4 +35,14 @@ describe("chart specs", () => {
     expect(anchors(2001, 2025)).toEqual(["start", "end"]);
     expect(anchors(2019, 2025)).toEqual(["start"]);
   });
+
+  it("shortens a seam label that has no room on either side of its line", () => {
+    const months = mock.months.filter((m) => m.month >= "2015-01");
+    const label = (width: number) => {
+      const mark = seamSpec({ ...mock, months }, SEAM_SERIES, width).marks!.find((m) => m instanceof Plot.Text);
+      return (mark as unknown as { data: { label: string }[] }).data[0].label;
+    };
+    expect(label(325)).toBe("Scaled VIIRS starts");
+    expect(label(800)).toBe("Harmonized switches to scaled VIIRS");
+  });
 });
