@@ -6,6 +6,7 @@ import {
   SEAM_SERIES,
   annualBars,
   annualOrder,
+  monthDate,
   seamBand,
   seamMarkers,
   seamRows,
@@ -65,6 +66,10 @@ export function seasonSpec(series: SeriesResponse, year: number | null, width: n
 export function seamSpec(series: SeriesResponse, visible: readonly SeamSeries[], width: number): Plot.PlotOptions {
   const shown = seamRows(series).filter((r) => visible.includes(r.series));
   const markers = seamMarkers(series);
+  // Each label sits on the side of its line with more room, so it stays inside the plot.
+  const leftOfLine = (date: Date) =>
+    date.getTime() - monthDate(series.months[0].month).getTime() >
+    monthDate(series.months[series.months.length - 1].month).getTime() - date.getTime();
   return {
     height: Math.max(260, Math.min(380, width * 0.5)),
     marginLeft: 52,
@@ -99,8 +104,8 @@ export function seamSpec(series: SeriesResponse, visible: readonly SeamSeries[],
           x: "date",
           text: "label",
           frameAnchor: "top",
-          textAnchor: i % 2 === 0 ? "end" : "start",
-          dx: i % 2 === 0 ? -4 : 4,
+          textAnchor: leftOfLine(m.date) ? "end" : "start",
+          dx: leftOfLine(m.date) ? -4 : 4,
           dy: -26 + 14 * (i % 2),
           fill: "currentColor",
         }),

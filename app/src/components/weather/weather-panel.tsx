@@ -9,6 +9,7 @@ import {
   describeUnusual,
   formatMonth,
   formatValue,
+  weatherMonth,
 } from "@/lib/weather/wording";
 
 type State =
@@ -17,18 +18,21 @@ type State =
   | { status: "error" };
 
 // Weather context for a preset region and month. Hidden for custom areas and when the API 404s.
-export function WeatherPanel(props: { selection: AreaSelection; month: string | null }) {
+export function WeatherPanel(props: {
+  selection: AreaSelection;
+  selectedMonth: string | null;
+  latestFireMonth: string;
+}) {
   const region = props.selection.region;
-  const month = props.month;
-  const key = region ? `${region}|${month ?? ""}` : null;
+  const { month, note } = weatherMonth(props.selectedMonth, props.latestFireMonth);
+  const key = region ? `${region}|${month}` : null;
   const [result, setResult] = useState<{ key: string; state: State } | null>(null);
   const [lastReady, setLastReady] = useState<{ region: string; data: WeatherResponse } | null>(null);
 
   useEffect(() => {
     if (!region || !key) return;
     const ctrl = new AbortController();
-    const qs = new URLSearchParams({ region });
-    if (month) qs.set("month", month);
+    const qs = new URLSearchParams({ region, month });
     fetch(`/api/weather?${qs}`, { signal: ctrl.signal })
       .then(async (res) => {
         if (res.status === 404) return setResult({ key, state: { status: "absent" } });
@@ -75,7 +79,7 @@ export function WeatherPanel(props: { selection: AreaSelection; month: string | 
       <h2 className="text-base font-semibold">Weather in {formatMonth(data.month)}</h2>
       <p className="text-sm text-muted-foreground">
         Compared with the same calendar month in 2003-2022.
-        {!month && " Showing the latest month with weather data."}
+        {note && ` ${note}`}
       </p>
       <dl className="mt-3 grid gap-3 sm:grid-cols-2">
         {data.variables.map((v) => (

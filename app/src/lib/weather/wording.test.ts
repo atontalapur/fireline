@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WeatherValue } from "./types";
-import { describeAnomaly, describeUnusual, formatMonth, formatValue } from "./wording";
+import { describeAnomaly, describeUnusual, formatMonth, formatValue, weatherMonth } from "./wording";
 
 function v(variable: WeatherValue["variable"], value: number | null, anomaly: number | null, unit: string): WeatherValue {
   return { variable, value, anomaly, anomaly_z: null, unit };
@@ -49,5 +49,19 @@ describe("helpers", () => {
     expect(describeUnusual(1.5)).toBeNull();
     expect(describeUnusual(-2.4)).toBe("outside the usual range");
     expect(describeUnusual(3.1)).toBe("far outside the usual range");
+  });
+});
+
+describe("weatherMonth", () => {
+  it("shows the selected month without a note", () => {
+    expect(weatherMonth("2020-09", "2025-12")).toEqual({ month: "2020-09", note: null });
+  });
+
+  // The weather file runs past the fire record (#55).
+  it("falls back to the latest fire month, not the latest weather month", () => {
+    expect(weatherMonth(null, "2025-12")).toEqual({
+      month: "2025-12",
+      note: "Showing the latest month in this fire history.",
+    });
   });
 });

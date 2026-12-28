@@ -57,6 +57,16 @@ export function describeUnusual(z: number | null): string | null {
   return Math.abs(z) >= 3 ? "far outside the usual range" : "outside the usual range";
 }
 
+// The month the weather panel shows. With none selected it follows the fire record, because the
+// weather file runs past it.
+export function weatherMonth(
+  selected: string | null,
+  latestFireMonth: string,
+): { month: string; note: string | null } {
+  if (selected) return { month: selected, note: null };
+  return { month: latestFireMonth, note: "Showing the latest month in this fire history." };
+}
+
 // "2020-09" -> "September 2020"
 export function formatMonth(month: string): string {
   const [y, m] = month.split("-").map(Number);
